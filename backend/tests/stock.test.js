@@ -75,7 +75,7 @@ describe('สูตรอาหาร', () => {
          FROM menus m LEFT JOIN menu_ingredients mi ON mi.menu_id = m.id LEFT JOIN ingredients i ON i.id = mi.ingredient_id
         WHERE m.name <> 'เมนูทดสอบสต็อก' GROUP BY m.id`
     );
-    assert.equal(rows.length, 39); // 23 เดิม + อาหารคลีน 6 + น้ำปั่นคลีน 6 + เครื่องดื่ม 4
+    assert.equal(rows.length, 44); // 23 เดิม + อาหารคลีน 6 + น้ำปั่นคลีน 6 + เครื่องดื่ม 4 + ผัดไทย หอยทอด 5
     for (const r of rows) {
       if (r.name === 'น้ำอัดลม') continue; // ตัดสต็อกตามรสที่เลือก (ตัวเลือก) ไม่มีสูตรของเมนู
       assert.ok(Number(r.n) > 0, `${r.name} ไม่มีสูตร`);

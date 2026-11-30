@@ -33,7 +33,8 @@ INSERT INTO `categories` (`id`, `name`, `description`, `sort_order`) VALUES
   (5, 'ต้มและแกง',     'ต้มยำ แกงจืด แกงเผ็ด',        5),
   (6, 'เครื่องดื่ม',     'น้ำเปล่า น้ำอัดลม ชา กาแฟ',    6),
   (7, 'อาหารคลีน',      'อาหารสุขภาพ ข้าวกล้อง น้ำมันน้อย ไม่ใส่ผงชูรส', 7),
-  (8, 'น้ำปั่นคลีน',     'น้ำปั่นผักผลไม้ ไม่ใส่น้ำตาล',  8);
+  (8, 'น้ำปั่นคลีน',     'น้ำปั่นผักผลไม้ ไม่ใส่น้ำตาล',  8),
+  (9, 'ผัดไทย หอยทอด',  'ผัดไทยเส้นจันท์ และหอยทอดกระทะร้อน', 9);
 
 -- menus ---------------------------------------------------------------
 INSERT INTO `menus` (`category_id`, `name`, `description`, `price`, `status`) VALUES
@@ -51,7 +52,6 @@ INSERT INTO `menus` (`category_id`, `name`, `description`, `price`, `status`) VA
   (3, 'ข้าวกะเพราทะเล',       'กะเพรารวมมิตรทะเล',            70.00, 'available'),
   (4, 'ผัดซีอิ๊วหมู',          'เส้นใหญ่ผัดซีอิ๊วหมู',           50.00, 'available'),
   (4, 'ราดหน้าหมู',           'เส้นใหญ่ราดหน้าหมูหมัก',         55.00, 'available'),
-  (4, 'ผัดไทยกุ้งสด',         'ผัดไทยเส้นจันท์กุ้งสด',          70.00, 'available'),
   (4, 'สุกี้แห้งหมู',           'สุกี้แห้งน้ำจิ้มสุกี้',             55.00, 'sold_out'),
   (5, 'ต้มยำกุ้งน้ำข้น',       'ต้มยำกุ้งน้ำข้น (ถ้วย)',         90.00, 'available'),
   (5, 'แกงจืดเต้าหู้หมูสับ',   'แกงจืดเต้าหู้ไข่หมูสับ (ถ้วย)',  60.00, 'available'),
@@ -75,7 +75,13 @@ INSERT INTO `menus` (`category_id`, `name`, `description`, `price`, `status`) VA
   (8, 'กล้วยโอ๊ตนมอัลมอนด์ปั่น',           'กล้วยหอม ข้าวโอ๊ต นมอัลมอนด์ ไม่ใส่น้ำตาล (ประมาณ 250 kcal)',          59.00, 'available'),
   (8, 'มะม่วงเสาวรสปั่น',                 'มะม่วงสุก เสาวรส ไม่ใส่น้ำตาล (ประมาณ 150 kcal)',                      65.00, 'available'),
   (8, 'แตงโมมะนาวปั่น',                   'แตงโม มะนาว ไม่ใส่น้ำตาล (ประมาณ 90 kcal)',                            49.00, 'available'),
-  (8, 'อะโวคาโดนมอัลมอนด์ปั่น',            'อะโวคาโด นมอัลมอนด์ กล้วยหอม ไม่ใส่น้ำตาล (ประมาณ 280 kcal)',           79.00, 'available');
+  (8, 'อะโวคาโดนมอัลมอนด์ปั่น',            'อะโวคาโด นมอัลมอนด์ กล้วยหอม ไม่ใส่น้ำตาล (ประมาณ 280 kcal)',           79.00, 'available'),
+  (9, 'ผัดไทยกุ้งสด',         'ผัดไทยเส้นจันท์กุ้งสด',                          70.00, 'available'),
+  (9, 'ผัดไทยหมู',            'ผัดไทยเส้นจันท์หมูสไลซ์ ถั่วงอก กุยช่าย',          50.00, 'available'),
+  (9, 'ผัดไทยห่อไข่กุ้งสด',     'ผัดไทยกุ้งสดห่อด้วยไข่แผ่นบาง',                   80.00, 'available'),
+  (9, 'ผัดไทยวุ้นเส้นกุ้งสด',    'ผัดไทยใช้วุ้นเส้นแทนเส้นจันท์ กุ้งสด',             70.00, 'available'),
+  (9, 'หอยทอด',               'หอยแมลงภู่ทอดแป้งกรอบบนถั่วงอก น้ำจิ้มซอสพริก',     70.00, 'available'),
+  (9, 'ออส่วน',               'หอยนางรมทอดแป้งนิ่มกับไข่ น้ำจิ้มซอสพริก',          90.00, 'available');
 
 -- menu_options --------------------------------------------------------
 -- ขนาด (ใช้กับหมวดอาหาร 1-5)
@@ -89,7 +95,9 @@ INSERT INTO `menu_options` (`menu_id`, `category_id`, `option_type`, `name`, `ex
   (NULL, 4, 'size', 'ธรรมดา', 0.00,  1, 1),
   (NULL, 4, 'size', 'พิเศษ',  10.00, 0, 2),
   (NULL, 5, 'size', 'ธรรมดา', 0.00,  1, 1),
-  (NULL, 5, 'size', 'พิเศษ',  20.00, 0, 2);
+  (NULL, 5, 'size', 'พิเศษ',  20.00, 0, 2),
+  (NULL, 9, 'size', 'ธรรมดา', 0.00,  1, 1),
+  (NULL, 9, 'size', 'พิเศษ',  10.00, 0, 2);
 
 -- ท็อปปิ้ง (ใช้กับหมวด 1-3)
 INSERT INTO `menu_options` (`menu_id`, `category_id`, `option_type`, `name`, `extra_price`, `sort_order`) VALUES
@@ -123,9 +131,13 @@ INSERT INTO `menu_options` (`menu_id`, `category_id`, `option_type`, `name`, `ex
 SELECT `id`, NULL, 'topping', 'ปั่น', 10.00, 1 FROM `menus`
  WHERE `name` IN ('ชาเย็น', 'กาแฟเย็น', 'นมสด', 'ชาเขียว', 'นมชมพู', 'ชามะนาว');
 
--- ท็อปปิ้งเฉพาะเมนู ผัดไทยกุ้งสด
+-- ท็อปปิ้งเฉพาะเมนู ผัดไทยกุ้ง / หอยทอด / ออส่วน
 INSERT INTO `menu_options` (`menu_id`, `category_id`, `option_type`, `name`, `extra_price`, `sort_order`)
-SELECT `id`, NULL, 'topping', 'เพิ่มกุ้ง', 30.00, 1 FROM `menus` WHERE `name` = 'ผัดไทยกุ้งสด';
+SELECT `id`, NULL, 'topping', 'เพิ่มกุ้ง', 30.00, 1 FROM `menus` WHERE `name` IN ('ผัดไทยกุ้งสด', 'ผัดไทยห่อไข่กุ้งสด', 'ผัดไทยวุ้นเส้นกุ้งสด');
+INSERT INTO `menu_options` (`menu_id`, `category_id`, `option_type`, `name`, `extra_price`, `sort_order`)
+SELECT `id`, NULL, 'topping', 'เพิ่มหอยแมลงภู่', 20.00, 1 FROM `menus` WHERE `name` = 'หอยทอด';
+INSERT INTO `menu_options` (`menu_id`, `category_id`, `option_type`, `name`, `extra_price`, `sort_order`)
+SELECT `id`, NULL, 'topping', 'เพิ่มหอยนางรม', 30.00, 1 FROM `menus` WHERE `name` = 'ออส่วน';
 
 -- ingredients ---------------------------------------------------------
 INSERT INTO `ingredients` (`name`, `unit`, `quantity`, `min_quantity`, `cost_per_unit`) VALUES

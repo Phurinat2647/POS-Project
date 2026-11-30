@@ -47,6 +47,12 @@ const MENU_NAMES_EN = {
   มะม่วงเสาวรสปั่น: 'Mango Passion Fruit Smoothie',
   แตงโมมะนาวปั่น: 'Watermelon Lime Slush',
   อะโวคาโดนมอัลมอนด์ปั่น: 'Avocado Almond Milk Smoothie',
+  // ผัดไทย หอยทอด
+  ผัดไทยหมู: 'Pad Thai with Pork',
+  ผัดไทยห่อไข่กุ้งสด: 'Pad Thai with Shrimp Wrapped in Egg',
+  ผัดไทยวุ้นเส้นกุ้งสด: 'Glass Noodle Pad Thai with Shrimp',
+  หอยทอด: 'Crispy Mussel Pancake (Hoi Tod)',
+  ออส่วน: 'Oyster Omelette (Or Suan)',
 };
 
 const OPTION_NAMES_EN = {
@@ -57,6 +63,8 @@ const OPTION_NAMES_EN = {
   ไข่ข้น: 'Creamy Scrambled Egg',
   เพิ่มกุ้ง: 'Extra Shrimp',
   เพิ่มอกไก่: 'Extra Chicken Breast',
+  เพิ่มหอยแมลงภู่: 'Extra Mussels',
+  เพิ่มหอยนางรม: 'Extra Oysters',
   แก้วปกติ: 'Regular Cup',
   แก้วใหญ่: 'Large Cup',
   เพิ่มเวย์โปรตีน: 'Add Whey Protein',
