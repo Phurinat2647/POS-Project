@@ -40,6 +40,7 @@ npm run db:setup            # ⚠️ DROP + สร้างตารางให
 npm run db:setup -- --schema-only
 npm run db:migrate          # ปรับ DB ที่มีข้อมูลอยู่แล้วให้ตรง schema.sql (ไม่ลบข้อมูล, รันซ้ำได้) — backup ก่อนรันกับ DB จริง
 npm run db:recipes [-- --replace]  # ใส่สูตรมาตรฐานจาก database/recipes.js (จับคู่ด้วยชื่อเมนู/วัตถุดิบ; db:setup เรียกให้เองพร้อมยอดตัวอย่าง)
+npm run db:images [-- --replace]  # ใส่รูปเมนูตั้งต้น (database/menu-images.js + โฟลเดอร์ menu-images ใน git; db:setup เรียกให้เอง)
 npm run db:check            # จำนวนแถว + Foreign Keys + ทดสอบภาษาไทย
 npm run hash -- <password>  # สร้าง bcrypt hash
 npm test                    # ทดสอบ API (node:test) บน DB แยก food_pos_test — สร้างใหม่ทุกไฟล์ ไม่แตะ food_pos
@@ -73,6 +74,7 @@ backend/src/
   middlewares/  errorHandler.js (notFound + errorHandler), auth.js (authenticate → req.user, authorize(...roles)), loginLimiter.js
   utils/        ApiError, asyncHandler, money (toSatang/toBaht), jwt, validate (requiredString/money/id/bool/oneOf/quantity/password/username — ใช้ใน controller)
 backend/database/schema.sql, seed.sql   — แหล่งความจริงของโครงสร้างฐานข้อมูล
+backend/database/menu-images.js         — รูปเมนูตั้งต้น (ชื่อเมนู -> ไฟล์ใน database/menu-images/); app.js เสิร์ฟโฟลเดอร์นี้ที่ /uploads/menus เป็นตัวสำรองเมื่อไม่มีไฟล์ใน uploads (Render ล้าง uploads ตอน deploy)
 backend/database/recipes.js             — วัตถุดิบ + สูตรมาตรฐานของเมนูตั้งต้น (ใช้โดย scripts/db-recipes.js; เปลี่ยนชื่อเมนูใน seed ต้องแก้ที่นี่ด้วย)
 backend/scripts/db-migrate.js           — migration แบบ idempotent สำหรับ DB เดิม: แก้ schema.sql แล้วเพิ่มขั้นใน MIGRATIONS ด้วยเสมอ
 ```

@@ -18,6 +18,8 @@ if (env.nodeEnv !== 'test') app.use(morgan('dev'));
 
 // ไฟล์รูปภาพเมนูที่อัปโหลด
 app.use('/uploads', express.static(env.upload.dir, { maxAge: '7d' }));
+// รูปเมนูตั้งต้น (database/menu-images, อยู่ใน git) — ใช้เมื่อไม่มีไฟล์ใน uploads/menus เช่นบน Render หลัง deploy
+app.use('/uploads/menus', express.static(path.join(__dirname, '../database/menu-images'), { maxAge: '7d' }));
 
 app.use('/api', routes);
 

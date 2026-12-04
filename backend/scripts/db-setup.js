@@ -10,6 +10,7 @@ const path = require('path');
 const mysql = require('mysql2/promise');
 const { applyRecipes, printReport } = require('./db-recipes');
 const { applyEnglishNames } = require('../database/names-en');
+const { applyMenuImages } = require('../database/menu-images');
 const { sync: syncMenus } = require('../src/services/menuAvailability.service');
 const env = require('../src/config/env'); // โหลด .env (หรือไฟล์ตาม ENV_FILE) + ค่า SSL
 
@@ -46,6 +47,7 @@ function loadSql(file) {
       console.log('  seed.sql ✔');
       await applyEnglishNames(conn);
       console.log('  ชื่อภาษาอังกฤษ (database/names-en.js) ✔');
+      console.log(`  รูปเมนู (database/menu-images) ✔ ${await applyMenuImages(conn)} เมนู`);
       // สูตรอาหารมาตรฐาน (database/recipes.js) + วัตถุดิบที่เกี่ยวข้องพร้อมยอดตัวอย่าง
       await conn.beginTransaction();
       const report = await applyRecipes(conn, { replace: true, withStock: true });
