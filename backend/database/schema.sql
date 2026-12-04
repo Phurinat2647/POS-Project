@@ -140,7 +140,7 @@ CREATE TABLE `menu_options` (
   CONSTRAINT `fk_menu_options_category` FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`)
     ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT `chk_menu_options_price` CHECK (`extra_price` >= 0),
-  CONSTRAINT `chk_menu_options_scope` CHECK (`menu_id` IS NULL OR `category_id` IS NULL),
+  -- menu_id กับ category_id ห้ามมีค่าพร้อมกัน — ตรวจที่ API (scope) ไม่ใช้ CHECK เพราะ MySQL 8 ห้าม CHECK บนคอลัมน์ FK ที่มี CASCADE
   CONSTRAINT `chk_menu_options_recipe_pct` CHECK (`recipe_extra_percent` >= 0 AND `recipe_extra_percent` <= 500)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

@@ -22,7 +22,7 @@ Food POS Management System — ระบบ POS ร้านอาหารต�
 | 4 | Payment + ใบเสร็จ, Inventory, Sales Report | ✅ เสร็จ |
 | 5 | ทดสอบระบบ / API / Responsive | ✅ เสร็จ |
 | 6 | จัดการผู้ใช้, สูตรอาหาร + ตัดสต็อกอัตโนมัติ, รายงาน PDF | ✅ เสร็จ |
-| 7 | Security, Backup อัตโนมัติ, Deploy | ⏳ |
+| 7 | Security, Backup อัตโนมัติ, Deploy | 🚧 Deploy เดโม (Render + Aiven) เสร็จ — เหลือ Security, Backup |
 | 8 | UAT, คู่มือผู้ใช้/ติดตั้ง/API, สไลด์พรีเซนต์ | ⏳ |
 
 เมื่อจบแต่ละ Phase ให้อัปเดตตารางนี้และตาราง "ความคืบหน้า" ใน `README.md`
@@ -54,6 +54,7 @@ node scripts/responsive-check.mjs [--shots <dir>]   # Chrome headless ตรว�
 ทดสอบบน DB จริงแล้ว ให้ `mysqldump` ตารางที่จะถูกแก้ไว้ก่อน และ restore หลังทดสอบ (ไม่ทิ้งข้อมูลทดสอบไว้ใน DB ของผู้ใช้)
 ทดสอบ UI ด้วยข้อมูลทดสอบ: รัน backend ด้วย `DB_NAME=food_pos_test` (หยุด nodemon ของผู้ใช้ก่อน — TaskStop ไม่ฆ่า child `node src/server.js` ต้องเช็กพอร์ต 5000) แล้วสลับกลับ
 backup ฐานข้อมูลเก็บที่ `backups/` (อยู่ใน .gitignore)
+Deploy เดโม: `render.yaml` + `docs/deploy-render.md` — production backend เสิร์ฟ `frontend/dist` เอง (SPA fallback ใน `app.js`), `DB_SSL`/`DB_SSL_CA`, `TRUST_PROXY`, `ENV_FILE=.env.aiven` ให้สคริปต์ db:* ชี้ DB อื่น
 เทสต์ API อยู่ที่ `backend/tests/*.test.js` (`helpers.js`: `startServer()` → `{ request, tokens, pool }`, DB `food_pos_test`) — เพิ่มฟีเจอร์ใหม่ให้เพิ่มเทสต์ด้วย; ยังไม่มี linter
 
 บัญชีทดสอบ: `admin/admin1234`, `cashier/cashier1234`, `kitchen/kitchen1234`
@@ -130,7 +131,7 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
 
 - ฐานข้อมูลเดียว `food_pos`, `utf8mb4_unicode_ci`, InnoDB, timezone `+07:00` (ตั้งทั้ง pool และ session)
 - 15 ตาราง: roles, users, categories, menus, menu_options, order_sequences, orders, order_items, order_item_options, payments, ingredients, inventory_transactions, menu_ingredients, option_ingredients, settings
-- `menu_options` ผูกได้ 3 ระดับ: `menu_id` (เมนูเดียว) / `category_id` (ทั้งหมวด) / ทั้งคู่ NULL (ทุกเมนู) — ห้ามกำหนดทั้งสองค่าพร้อมกัน (CHECK)
+- `menu_options` ผูกได้ 3 ระดับ: `menu_id` (เมนูเดียว) / `category_id` (ทั้งหมวด) / ทั้งคู่ NULL (ทุกเมนู) — ห้ามกำหนดทั้งสองค่าพร้อมกัน (ตรวจที่ API ด้วย `scope` — ไม่มี CHECK เพราะ MySQL 8 ห้าม CHECK บนคอลัมน์ FK ที่มี CASCADE)
   `option_type`: `size` เลือกได้ 1 อย่าง (มี `is_default`), `topping` เลือกได้หลายอย่าง
 - สถานะ: `orders.status` = pending/preparing/completed/delivered/cancelled, `orders.payment_status` = unpaid/paid, `menus.status` = available/sold_out
 - `inventory_transactions.type` = in/out/adjust, `quantity` เป็นค่าบวกเสมอ, บันทึก `balance_after` ทุกครั้ง (ไม่ติดลบ), `order_id` = รายการอัตโนมัติจากออเดอร์

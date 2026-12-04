@@ -299,7 +299,7 @@ Socket.IO events (Server → Client, ส่งหลัง commit แล้ว�
 | 4 | Payment + ใบเสร็จ, Inventory, Sales Report | ✅ เสร็จ |
 | 5 | ทดสอบระบบ / API / Responsive | ✅ เสร็จ |
 | 6 | จัดการผู้ใช้, สูตรอาหาร + ตัดสต็อกอัตโนมัติ, รายงาน PDF | ✅ เสร็จ |
-| 7 | Security, Backup อัตโนมัติ, Deploy | ⏳ ยังไม่ได้พัฒนา |
+| 7 | Security, Backup อัตโนมัติ, Deploy | 🚧 Deploy เดโม (Render + Aiven) — ดู `docs/deploy-render.md`; เหลือ Security, Backup |
 | 8 | UAT, คู่มือผู้ใช้/ติดตั้ง/API, สไลด์พรีเซนต์ | ⏳ ยังไม่ได้พัฒนา |
 
 หมายเหตุทางเทคนิค:

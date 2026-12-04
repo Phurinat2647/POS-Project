@@ -213,6 +213,15 @@ const MIGRATIONS = [
       }
     },
   },
+  {
+    name: 'รองรับ MySQL 8: ลบ CHECK chk_menu_options_scope (คอลัมน์ FK แบบ CASCADE) — ตรวจที่ API แทน',
+    async run() {
+      if (await checkExists('menu_options', 'chk_menu_options_scope')) {
+        await pool.query('ALTER TABLE `menu_options` DROP CONSTRAINT `chk_menu_options_scope`');
+        console.log('  - ลบ CHECK chk_menu_options_scope');
+      }
+    },
+  },
 ];
 
 (async () => {
