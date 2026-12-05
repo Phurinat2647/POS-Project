@@ -120,7 +120,11 @@ function parseRecipeItems(raw) {
     const label = `รายการที่ ${i + 1}`;
     const quantity = v.quantity(r?.quantity, `ปริมาณ${label}`, { positive: true, max: 99999.999 });
     if (r?.ingredientId !== undefined && r?.ingredientId !== null && r?.ingredientId !== '') {
-      return { ingredientId: v.id(r.ingredientId, `วัตถุดิบ${label}`), quantity };
+      return {
+        ingredientId: v.id(r.ingredientId, `วัตถุดิบ${label}`),
+        quantity,
+        displayUnit: v.optionalString(r.displayUnit, `หน่วยของ${label}`, 20),
+      };
     }
     return {
       name: v.requiredString(r?.name, `ชื่อวัตถุดิบ${label}`, 150),

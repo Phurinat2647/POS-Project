@@ -7,6 +7,7 @@ import { getOptionRecipe, saveOptionRecipe } from '../services/menuOption.servic
 import { getIngredients } from '../services/inventory.service';
 import { toastSuccess } from '../utils/alert';
 import { formatNumber } from '../utils/format';
+import { convert, unitOptions } from '../utils/units';
 import { localName, t, tApi } from '../i18n';
 
 const norm = (s) => String(s || '').trim().toLowerCase();
@@ -15,13 +16,14 @@ const norm = (s) => String(s || '').trim().toLowerCase();
  * สูตรวัตถุดิบของเมนู (ต่อ 1 จาน) — ใช้ตัดสต็อกอัตโนมัติเมื่อส่งออเดอร์เข้าครัว
  * readOnly: ครัวดูได้อย่างเดียว, admin แก้ไขได้
  * ช่องวัตถุดิบพิมพ์ได้เอง (มีรายชื่อแนะนำ) — ถ้าเป็นชื่อใหม่ต้องใส่หน่วยนับ แล้ว backend สร้างวัตถุดิบให้ตอนบันทึกสูตร
+ * เลือกหน่วยของแต่ละวัตถุดิบได้ในกลุ่มเดียวกัน (เช่น กิโลกรัม -> กรัม/ขีด, ลิตร -> มิลลิลิตร/ช้อนโต๊ะ) — backend แปลงเป็นหน่วยหลักให้
  * ส่ง option แทน menu = วัตถุดิบของตัวเลือก (เช่น ไข่ดาว) + "เพิ่มตามสูตรเมนู %" (เช่น พิเศษ = 50)
  */
 export default function RecipeModal({ menu, option, readOnly, onClose, onSaved }) {
   const [extraPercent, setExtraPercent] = useState('0');
   const listId = useId();
   const unitListId = useId();
-  const [rows, setRows] = useState([]); // [{ key, name, quantity, unit (ใช้เมื่อเป็นวัตถุดิบใหม่) }]
+  const [rows, setRows] = useState([]); // [{ key, name, quantity, unit (ใช้เมื่อเป็นวัตถุดิบใหม่), displayUnit (หน่วยที่เลือกของวัตถุดิบเดิม) }]
   const [ingredients, setIngredients] = useState([]); // รวมที่ปิดใช้งาน (ใช้ตรวจชื่อ)
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -43,9 +45,10 @@ export default function RecipeModal({ menu, option, readOnly, onClose, onSaved }
         recipe.map((r) => ({
           key: `r-${r.ingredientId}`,
           name: r.name,
-          quantity: String(r.quantity),
+          quantity: String(r.displayQuantity ?? r.quantity),
           unit: '',
-          readUnit: r.unit,
+          displayUnit: r.displayUnit || r.unit,
+          readUnit: r.displayUnit || r.unit,
           isActive: r.isActive,
         }))
       );
@@ -66,6 +69,18 @@ export default function RecipeModal({ menu, option, readOnly, onClose, onSaved }
   const units = [...new Set(ingredients.map((i) => i.unit))].sort();
 
   const update = (key, field, value) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, [field]: value } : r)));
+  /** หน่วยที่ใช้ของแถวนี้ (หน่วยที่เลือกไว้ ถ้ายังใช้ได้กับวัตถุดิบนั้น ไม่งั้นหน่วยหลัก) */
+  const rowUnit = (r, found) => (found && unitOptions(found.unit).includes(r.displayUnit) ? r.displayUnit : found?.unit);
+  /** เปลี่ยนหน่วย — แปลงตัวเลขที่ใส่ไว้ให้ด้วย (0.1 กิโลกรัม -> 100 กรัม) */
+  const changeUnit = (r, found, unit) =>
+    setRows((rs) =>
+      rs.map((x) => {
+        if (x.key !== r.key) return x;
+        const q = Number(x.quantity);
+        const quantity = x.quantity !== '' && q > 0 ? String(convert(q, rowUnit(x, found), unit)) : x.quantity;
+        return { ...x, displayUnit: unit, quantity };
+      })
+    );
   const addRow = () => setRows((rs) => [...rs, { key: `new-${Date.now()}`, name: '', quantity: '', unit: '' }]);
   const removeRow = (key) => setRows((rs) => rs.filter((r) => r.key !== key));
 
@@ -80,7 +95,7 @@ export default function RecipeModal({ menu, option, readOnly, onClose, onSaved }
       if (found && !found.isActive) {
         return setError(t('วัตถุดิบ "{0}" ถูกปิดใช้งานอยู่ — เปิดใช้งานที่หน้าคลังวัตถุดิบ หรือลบออกจากสูตร', [found.name]));
       }
-      if (found) payload.push({ ingredientId: found.id, quantity: Number(r.quantity) });
+      if (found) payload.push({ ingredientId: found.id, quantity: Number(r.quantity), displayUnit: rowUnit(r, found) });
       else {
         if (!r.unit.trim()) return setError(t('กรุณาใส่หน่วยนับของวัตถุดิบใหม่ "{0}"', [r.name.trim()]));
         payload.push({ name: r.name.trim(), unit: r.unit.trim(), quantity: Number(r.quantity) });
@@ -219,7 +234,7 @@ export default function RecipeModal({ menu, option, readOnly, onClose, onSaved }
                         maxLength={150}
                         autoFocus={r.key.startsWith('new-')}
                       />
-                      <div className="flex flex-1 items-center gap-1.5 sm:w-48 sm:flex-none">
+                      <div className="flex flex-1 items-center gap-1.5 sm:w-56 sm:flex-none">
                         <input
                           type="number"
                           inputMode="decimal"
@@ -241,6 +256,19 @@ export default function RecipeModal({ menu, option, readOnly, onClose, onSaved }
                             aria-label={t('หน่วยนับของวัตถุดิบใหม่รายการที่ {0}', [i + 1])}
                             maxLength={20}
                           />
+                        ) : found && unitOptions(found.unit).length > 1 ? (
+                          <select
+                            className="input min-w-0 flex-1 px-2 py-2 text-sm"
+                            value={rowUnit(r, found)}
+                            onChange={(e) => changeUnit(r, found, e.target.value)}
+                            aria-label={t('หน่วยของรายการที่ {0}', [i + 1])}
+                          >
+                            {unitOptions(found.unit).map((u) => (
+                              <option key={u} value={u}>
+                                {u}
+                              </option>
+                            ))}
+                          </select>
                         ) : (
                           <span className="min-w-0 flex-1 break-words text-xs leading-tight text-slate-500">{found?.unit || ''}</span>
                         )}

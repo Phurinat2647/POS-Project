@@ -2,15 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { Printer, X } from 'lucide-react';
 import { ErrorState, LoadingState } from '../components/States';
+import TicketSizeSelect from '../components/TicketSizeSelect';
 import { optionText } from '../components/OrderItems';
 import { getOrder } from '../services/order.service';
 import { formatDateTime } from '../utils/format';
+import { loadTicketSize } from '../utils/kitchenTicket';
 import { ORDER_TYPE } from '../utils/labels';
 import { localName, t } from '../i18n';
 
 /**
- * ใบสั่งครัว — กระดาษ 80x80 มม. (ไม่มีราคา) เน้นชื่อเมนู ตัวเลือก หมายเหตุ ให้อ่านง่ายหน้าเตา
- * รายการเยอะเกิน 1 แผ่นจะต่อแผ่นถัดไปโดยไม่ตัดกลางรายการ
+ * ใบสั่งครัว (ไม่มีราคา) เน้นชื่อเมนู ตัวเลือก หมายเหตุ ให้อ่านง่ายหน้าเตา — ขนาดตามที่เลือกในเครื่อง (utils/kitchenTicket.js)
+ * - 80 มม. : หน้าละ 80x80 มม. รายการเยอะเกิน 1 แผ่นจะต่อแผ่นถัดไปโดยไม่ตัดกลางรายการ
+ * - 57 มม. : กระดาษม้วนใบเสร็จ (พื้นที่พิมพ์ ~48 มม.) ความยาวตามเนื้อหา (วัดความสูงจริง เพราะ Chrome ไม่รองรับ auto)
  * ?print=1 สั่งพิมพ์อัตโนมัติเมื่อโหลดเสร็จ (ใช้จาก utils/kitchenTicket.js ผ่าน iframe)
  * ข้อมูลอ่านจาก snapshot ของออเดอร์
  */
@@ -19,6 +22,9 @@ export default function KitchenTicketPage() {
   const [params] = useSearchParams();
   const [order, setOrder] = useState(null);
   const [error, setError] = useState(null);
+  const [size, setSize] = useState(loadTicketSize);
+  const [heightMm, setHeightMm] = useState(100);
+  const ticketRef = useRef(null);
   const printed = useRef(false);
   const embedded = window.self !== window.top;
 
@@ -27,6 +33,12 @@ export default function KitchenTicketPage() {
       .then(setOrder)
       .catch((err) => setError(err.userMessage));
   }, [id]);
+
+  // กระดาษ 57 มม.: วัดความสูงใบ (มม.) ให้พิมพ์พอดี 1 หน้า ไม่เปลืองกระดาษ
+  useEffect(() => {
+    if (!ticketRef.current) return;
+    setHeightMm(Math.ceil((ticketRef.current.getBoundingClientRect().height * 25.4) / 96) + 2);
+  }, [order, size]);
 
   useEffect(() => {
     if (order && params.get('print') === '1' && !printed.current) {
@@ -40,13 +52,16 @@ export default function KitchenTicketPage() {
 
   const place = order.orderType === 'dine_in' && order.tableNo ? t('โต๊ะ {0}', [order.tableNo]) : ORDER_TYPE[order.orderType];
   const count = order.items.reduce((s, i) => s + i.quantity, 0);
+  const narrow = size.key === 'w57';
+  const pageCss = narrow ? `@page { size: 57mm ${heightMm}mm; margin: 0; }` : '@page { size: 80mm 80mm; margin: 3mm; }';
 
   return (
     <div className="min-h-full bg-slate-100 py-6 print:bg-white print:py-0">
-      <style>{'@media print { @page { size: 80mm 80mm; margin: 3mm; } html, body { margin: 0; } }'}</style>
+      <style>{`@media print { ${pageCss} html, body { margin: 0; } }`}</style>
 
       {!embedded && (
-        <div className="mx-auto mb-4 flex justify-center gap-2 print:hidden">
+        <div className="mx-auto mb-4 flex flex-wrap items-center justify-center gap-2 print:hidden">
+          <TicketSizeSelect value={size} onChange={setSize} />
           <button className="btn-primary" onClick={() => window.print()}>
             <Printer size={16} /> {t('พิมพ์ใบสั่งครัว')}
           </button>
@@ -56,15 +71,20 @@ export default function KitchenTicketPage() {
         </div>
       )}
 
-      <article className="mx-auto box-border min-h-[80mm] w-[80mm] bg-white p-[3mm] text-[12px] leading-snug text-black shadow print:min-h-0 print:w-auto print:p-0 print:shadow-none">
+      <article
+        ref={ticketRef}
+        className={`mx-auto box-border bg-white text-[12px] leading-snug text-black shadow print:shadow-none ${
+          narrow ? 'w-[57mm] px-[4.5mm] py-[3mm]' : 'min-h-[80mm] w-[80mm] p-[3mm] print:min-h-0 print:w-auto print:p-0'
+        }`}
+      >
         <header className="flex items-start justify-between gap-2">
           <div>
             <p className="text-[11px] font-semibold">{t('ใบสั่งครัว')}</p>
-            <p className="text-[24px] leading-none font-bold">#{order.orderNo.split('-')[1]}</p>
+            <p className={`${narrow ? 'text-[22px]' : 'text-[24px]'} leading-none font-bold`}>#{order.orderNo.split('-')[1]}</p>
           </div>
-          <p className="pt-2.5 text-right text-[17px] leading-tight font-bold">{place}</p>
+          <p className={`pt-2.5 text-right ${narrow ? 'text-[15px]' : 'text-[17px]'} leading-tight font-bold`}>{place}</p>
         </header>
-        <div className="mt-0.5 flex justify-between gap-2 text-[10px]">
+        <div className={`mt-0.5 flex gap-x-2 text-[10px] ${narrow ? 'flex-col' : 'justify-between'}`}>
           <span>{order.orderNo}</span>
           <span>{formatDateTime(order.createdAt)}</span>
         </div>

@@ -2,6 +2,7 @@ import { AlertTriangle, Loader2, Pencil, Printer, Send, ShoppingBag, Trash2, Ute
 import { formatCurrency } from '../../utils/format';
 import { toBaht } from '../../utils/money';
 import { ORDER_TYPE } from '../../utils/labels';
+import { TICKET_SIZES } from '../../utils/kitchenTicket';
 import { QuantityStepper, lineUnitSatang } from './MenuItemModal';
 import { localName, t } from '../../i18n';
 
@@ -25,6 +26,8 @@ export default function CartPanel({
   onClose,
   autoPrint = false,
   onAutoPrintChange,
+  ticketSize,
+  onTicketSizeChange,
 }) {
   const totalSatang = lines.reduce((s, l) => s + lineUnitSatang(l) * l.quantity, 0);
   const itemCount = lines.reduce((s, l) => s + l.quantity, 0);
@@ -133,10 +136,27 @@ export default function CartPanel({
           <span className="text-2xl font-semibold text-primary-800 tabular-nums">{formatCurrency(toBaht(totalSatang))}</span>
         </div>
         {onAutoPrintChange && (
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
-            <input type="checkbox" checked={autoPrint} onChange={(e) => onAutoPrintChange(e.target.checked)} />
-            <Printer size={15} /> {t('พิมพ์ใบสั่งครัวเมื่อส่งออเดอร์')}
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+              <input type="checkbox" checked={autoPrint} onChange={(e) => onAutoPrintChange(e.target.checked)} />
+              <Printer size={15} /> {t('พิมพ์ใบสั่งครัวเมื่อส่งออเดอร์')}
+            </label>
+            {autoPrint && ticketSize && (
+              <select
+                className="input w-auto px-2 py-1 text-sm"
+                value={ticketSize.key}
+                onChange={(e) => onTicketSizeChange(e.target.value)}
+                aria-label={t('ขนาดกระดาษใบสั่งครัว')}
+                title={t('ขนาดกระดาษใบสั่งครัวของเครื่องนี้')}
+              >
+                {Object.values(TICKET_SIZES).map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         )}
         <button
           type="button"

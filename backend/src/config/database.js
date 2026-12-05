@@ -20,6 +20,7 @@ const pool = mysql.createPool({
   dateStrings: false,
   decimalNumbers: true,
   namedPlaceholders: false,
+  ssl: env.db.ssl, // DB_SSL=true สำหรับฐานข้อมูลบนคลาวด์
 });
 
 // ตั้ง time_zone ของ session ให้ตรงกัน (ใช้กับ NOW(), CURDATE() ในรายงาน)

@@ -140,7 +140,7 @@ CREATE TABLE `menu_options` (
   CONSTRAINT `fk_menu_options_category` FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`)
     ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT `chk_menu_options_price` CHECK (`extra_price` >= 0),
-  CONSTRAINT `chk_menu_options_scope` CHECK (`menu_id` IS NULL OR `category_id` IS NULL),
+  -- menu_id กับ category_id ห้ามมีค่าพร้อมกัน — ตรวจที่ API (scope) ไม่ใช้ CHECK เพราะ MySQL 8 ห้าม CHECK บนคอลัมน์ FK ที่มี CASCADE
   CONSTRAINT `chk_menu_options_recipe_pct` CHECK (`recipe_extra_percent` >= 0 AND `recipe_extra_percent` <= 500)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -292,11 +292,13 @@ CREATE TABLE `ingredients` (
 
 -- ---------------------------------------------------------------------
 -- menu_ingredients : สูตรอาหาร — ใช้ตัดสต็อกอัตโนมัติเมื่อส่งออเดอร์เข้าครัว
+--   quantity เป็นหน่วยหลักของวัตถุดิบเสมอ, display_unit = หน่วยที่ใช้พิมพ์ในสูตร (src/utils/units.js)
 -- ---------------------------------------------------------------------
 CREATE TABLE `menu_ingredients` (
   `menu_id`       INT UNSIGNED NOT NULL,
   `ingredient_id` INT UNSIGNED NOT NULL,
   `quantity`      DECIMAL(12,3) NOT NULL COMMENT 'ปริมาณที่ใช้ต่อ 1 จาน',
+  `display_unit`  VARCHAR(20) NULL COMMENT 'หน่วยที่เลือกแสดงในสูตร เช่น กรัม (quantity ยังเป็นหน่วยหลักของวัตถุดิบ) — NULL = หน่วยหลัก',
   PRIMARY KEY (`menu_id`, `ingredient_id`),
   KEY `idx_mi_ingredient` (`ingredient_id`),
   CONSTRAINT `fk_mi_menu` FOREIGN KEY (`menu_id`) REFERENCES `menus` (`id`)
@@ -315,6 +317,7 @@ CREATE TABLE `option_ingredients` (
   `option_id`     INT UNSIGNED NOT NULL,
   `ingredient_id` INT UNSIGNED NOT NULL,
   `quantity`      DECIMAL(12,3) NOT NULL COMMENT 'ปริมาณที่ใช้ต่อ 1 จาน',
+  `display_unit`  VARCHAR(20) NULL COMMENT 'หน่วยที่เลือกแสดงในสูตร เช่น กรัม (quantity ยังเป็นหน่วยหลักของวัตถุดิบ) — NULL = หน่วยหลัก',
   PRIMARY KEY (`option_id`, `ingredient_id`),
   KEY `idx_oi_ingredient` (`ingredient_id`),
   CONSTRAINT `fk_oi_option` FOREIGN KEY (`option_id`) REFERENCES `menu_options` (`id`)

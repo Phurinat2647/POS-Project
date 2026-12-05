@@ -1,0 +1,45 @@
+# Render Blueprint — เว็บเดโม Food POS (frontend + backend เป็น Web Service เดียว)
+# ฐานข้อมูล: MySQL ภายนอก (เช่น Aiven free) — ใส่ค่า DB_* ในหน้า Environment ของ Render
+# ขั้นตอนทั้งหมด: docs/deploy-render.md
+services:
+  - type: web
+    name: food-pos-demo
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: cd frontend && npm ci --include=dev && npm run build && cd ../backend && npm ci --omit=dev
+    startCommand: cd backend && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 12h
+      - key: DB_TIMEZONE
+        value: "+07:00"
+      - key: DB_SSL
+        value: "true"
+      - key: DB_CONNECTION_LIMIT
+        value: "5"
+      # ค่าด้านล่างกรอกเองตอนสร้าง (มาจากหน้า Aiven)
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_NAME
+        value: food_pos
+      - key: DB_SSL_CA
+        sync: false
+      # ลิงก์ของเว็บนี้ เช่น https://food-pos-demo.onrender.com
+      - key: CLIENT_URL
+        sync: false

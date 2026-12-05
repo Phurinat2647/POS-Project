@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChefHat, Clock, Loader2, Printer, RefreshCw, ShoppingBag, Tags, Utensils, Volume2, VolumeX } from 'lucide-react';
-import { loadAutoBoxLabels, printBoxLabels, printKitchenTicket, saveAutoBoxLabels } from '../utils/kitchenTicket';
+import { loadAutoBoxLabels, loadTicketSize, printBoxLabels, printKitchenTicket, saveAutoBoxLabels } from '../utils/kitchenTicket';
 import PageHeader from '../components/PageHeader';
+import LabelSizePicker from '../components/LabelSizePicker';
+import TicketSizeSelect from '../components/TicketSizeSelect';
+import { loadLabelSize } from '../utils/boxLabels';
 import OrderItems from '../components/OrderItems';
 import { ErrorState, LoadingState } from '../components/States';
 import { useSocketEvent, useSocketReconnect } from '../contexts/SocketContext';
@@ -84,6 +87,8 @@ export default function KitchenPage() {
   const [busyId, setBusyId] = useState(null);
   const [sound, setSound] = useState(readSoundPref);
   const [autoLabels, setAutoLabels] = useState(loadAutoBoxLabels); // พิมพ์สติ๊กเกอร์อัตโนมัติเมื่อออเดอร์เข้า (จำต่อเครื่อง)
+  const [labelSize, setLabelSize] = useState(loadLabelSize);
+  const [ticketSize, setTicketSize] = useState(loadTicketSize); // ขนาดใบสั่งครัวของเครื่องนี้ (printKitchenTicket อ่านจาก localStorage) // ขนาดสติ๊กเกอร์ของเครื่องนี้ (printBoxLabels อ่านจาก localStorage)
   const [highlight, setHighlight] = useState(() => new Set());
   const beep = useBeep();
   const now = useNow();
@@ -160,6 +165,8 @@ export default function KitchenPage() {
         description={t('ออเดอร์อัปเดตอัตโนมัติแบบ Real-time — เรียงจากออเดอร์ที่รอนานที่สุด')}
         actions={
           <>
+            <TicketSizeSelect value={ticketSize} onChange={setTicketSize} />
+            <LabelSizePicker value={labelSize} onChange={setLabelSize} />
             <button
               className={autoLabels ? 'btn-primary' : 'btn-outline'}
               onClick={toggleAutoLabels}

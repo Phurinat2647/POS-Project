@@ -22,7 +22,7 @@ Food POS Management System — ระบบ POS ร้านอาหารต�
 | 4 | Payment + ใบเสร็จ, Inventory, Sales Report | ✅ เสร็จ |
 | 5 | ทดสอบระบบ / API / Responsive | ✅ เสร็จ |
 | 6 | จัดการผู้ใช้, สูตรอาหาร + ตัดสต็อกอัตโนมัติ, รายงาน PDF | ✅ เสร็จ |
-| 7 | Security, Backup อัตโนมัติ, Deploy | ⏳ |
+| 7 | Security, Backup อัตโนมัติ, Deploy | 🚧 Deploy เดโม (Render + Aiven) เสร็จ — เหลือ Security, Backup |
 | 8 | UAT, คู่มือผู้ใช้/ติดตั้ง/API, สไลด์พรีเซนต์ | ⏳ |
 
 เมื่อจบแต่ละ Phase ให้อัปเดตตารางนี้และตาราง "ความคืบหน้า" ใน `README.md`
@@ -40,6 +40,7 @@ npm run db:setup            # ⚠️ DROP + สร้างตารางให
 npm run db:setup -- --schema-only
 npm run db:migrate          # ปรับ DB ที่มีข้อมูลอยู่แล้วให้ตรง schema.sql (ไม่ลบข้อมูล, รันซ้ำได้) — backup ก่อนรันกับ DB จริง
 npm run db:recipes [-- --replace]  # ใส่สูตรมาตรฐานจาก database/recipes.js (จับคู่ด้วยชื่อเมนู/วัตถุดิบ; db:setup เรียกให้เองพร้อมยอดตัวอย่าง)
+npm run db:images [-- --replace]  # ใส่รูปเมนูตั้งต้น (database/menu-images.js + โฟลเดอร์ menu-images ใน git; db:setup เรียกให้เอง)
 npm run db:check            # จำนวนแถว + Foreign Keys + ทดสอบภาษาไทย
 npm run hash -- <password>  # สร้าง bcrypt hash
 npm test                    # ทดสอบ API (node:test) บน DB แยก food_pos_test — สร้างใหม่ทุกไฟล์ ไม่แตะ food_pos
@@ -54,6 +55,7 @@ node scripts/responsive-check.mjs [--shots <dir>]   # Chrome headless ตรว�
 ทดสอบบน DB จริงแล้ว ให้ `mysqldump` ตารางที่จะถูกแก้ไว้ก่อน และ restore หลังทดสอบ (ไม่ทิ้งข้อมูลทดสอบไว้ใน DB ของผู้ใช้)
 ทดสอบ UI ด้วยข้อมูลทดสอบ: รัน backend ด้วย `DB_NAME=food_pos_test` (หยุด nodemon ของผู้ใช้ก่อน — TaskStop ไม่ฆ่า child `node src/server.js` ต้องเช็กพอร์ต 5000) แล้วสลับกลับ
 backup ฐานข้อมูลเก็บที่ `backups/` (อยู่ใน .gitignore)
+Deploy เดโม: `render.yaml` + `docs/deploy-render.md` — production backend เสิร์ฟ `frontend/dist` เอง (SPA fallback ใน `app.js`), `DB_SSL`/`DB_SSL_CA`, `TRUST_PROXY`, `ENV_FILE=.env.aiven` ให้สคริปต์ db:* ชี้ DB อื่น
 เทสต์ API อยู่ที่ `backend/tests/*.test.js` (`helpers.js`: `startServer()` → `{ request, tokens, pool }`, DB `food_pos_test`) — เพิ่มฟีเจอร์ใหม่ให้เพิ่มเทสต์ด้วย; ยังไม่มี linter
 
 บัญชีทดสอบ: `admin/admin1234`, `cashier/cashier1234`, `kitchen/kitchen1234`
@@ -72,6 +74,7 @@ backend/src/
   middlewares/  errorHandler.js (notFound + errorHandler), auth.js (authenticate → req.user, authorize(...roles)), loginLimiter.js
   utils/        ApiError, asyncHandler, money (toSatang/toBaht), jwt, validate (requiredString/money/id/bool/oneOf/quantity/password/username — ใช้ใน controller)
 backend/database/schema.sql, seed.sql   — แหล่งความจริงของโครงสร้างฐานข้อมูล
+backend/database/menu-images.js         — รูปเมนูตั้งต้น (ชื่อเมนู -> ไฟล์ใน database/menu-images/); app.js เสิร์ฟโฟลเดอร์นี้ที่ /uploads/menus เป็นตัวสำรองเมื่อไม่มีไฟล์ใน uploads (Render ล้าง uploads ตอน deploy)
 backend/database/recipes.js             — วัตถุดิบ + สูตรมาตรฐานของเมนูตั้งต้น (ใช้โดย scripts/db-recipes.js; เปลี่ยนชื่อเมนูใน seed ต้องแก้ที่นี่ด้วย)
 backend/scripts/db-migrate.js           — migration แบบ idempotent สำหรับ DB เดิม: แก้ schema.sql แล้วเพิ่มขั้นใน MIGRATIONS ด้วยเสมอ
 ```
@@ -116,6 +119,8 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
     `restockForOrder` คืนตามรายการที่ตัดจริงของออเดอร์นั้น (ไม่ใช่สูตรปัจจุบัน) เมื่อ **ยกเลิก**; ล็อกวัตถุดิบเรียงตาม id กัน deadlock
   - **ตัวเลือกตัดสต็อกด้วย** (`inventory.service.lineUsage`): ต่อจาน = สูตรเมนู × (100 + Σ`menu_options.recipe_extra_percent`)/100 (เช่น พิเศษ = 50)
     + วัตถุดิบของตัวเลือก `option_ingredients` (เช่น ไข่ดาว = ไข่ไก่ 1) แล้วคูณจำนวนจาน — รวมขนาดค่าเริ่มต้นที่ระบบเลือกให้;
+    **หน่วยในสูตร**: `menu_ingredients/option_ingredients.quantity` เป็นหน่วยหลักของวัตถุดิบเสมอ, `display_unit` = หน่วยที่เลือกใน `RecipeModal` (กิโลกรัม↔ขีด/กรัม, ลิตร↔มิลลิลิตร/ช้อนโต๊ะ/ช้อนชา) —
+    ส่ง `{ ingredientId, quantity (หน่วยที่เลือก), displayUnit }` แล้ว `recipe.service.convertUnit` แปลงเป็นหน่วยหลัก (ละเอียดเกิน 0.001 หน่วยหลัก → 400); ตาราง `backend/src/utils/units.js` ต้องตรงกับ `frontend/src/utils/units.js`;
     แก้ที่ `GET/PUT /menu-options/:id/recipe` (admin, `recipe.service.get/setOptionRecipe`) — หน้า `/menu-options` ปุ่มหมวกเชฟ (`RecipeModal option=`);
     เมนูหมดอัตโนมัติยังคิดจากสูตรเมนูอย่างเดียว; ค่าตั้งต้นใน `OPTION_RECIPES` ของ `database/recipes.js` (จับคู่ด้วยชื่อตัวเลือก)
 - **ผู้ใช้** (`user.service.js`, admin เท่านั้น) — ห้ามแก้ role/ปิด/ลบ/รีเซ็ตรหัส ของตัวเอง, ต้องเหลือ admin ที่ active ≥ 1 (ล็อก FOR UPDATE),
@@ -130,7 +135,7 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
 
 - ฐานข้อมูลเดียว `food_pos`, `utf8mb4_unicode_ci`, InnoDB, timezone `+07:00` (ตั้งทั้ง pool และ session)
 - 15 ตาราง: roles, users, categories, menus, menu_options, order_sequences, orders, order_items, order_item_options, payments, ingredients, inventory_transactions, menu_ingredients, option_ingredients, settings
-- `menu_options` ผูกได้ 3 ระดับ: `menu_id` (เมนูเดียว) / `category_id` (ทั้งหมวด) / ทั้งคู่ NULL (ทุกเมนู) — ห้ามกำหนดทั้งสองค่าพร้อมกัน (CHECK)
+- `menu_options` ผูกได้ 3 ระดับ: `menu_id` (เมนูเดียว) / `category_id` (ทั้งหมวด) / ทั้งคู่ NULL (ทุกเมนู) — ห้ามกำหนดทั้งสองค่าพร้อมกัน (ตรวจที่ API ด้วย `scope` — ไม่มี CHECK เพราะ MySQL 8 ห้าม CHECK บนคอลัมน์ FK ที่มี CASCADE)
   `option_type`: `size` เลือกได้ 1 อย่าง (มี `is_default`), `topping` เลือกได้หลายอย่าง
 - สถานะ: `orders.status` = pending/preparing/completed/delivered/cancelled, `orders.payment_status` = unpaid/paid, `menus.status` = available/sold_out
 - `inventory_transactions.type` = in/out/adjust, `quantity` เป็นค่าบวกเสมอ, บันทึก `balance_after` ทุกครั้ง (ไม่ติดลบ), `order_id` = รายการอัตโนมัติจากออเดอร์
@@ -158,10 +163,10 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
 - Auth: `contexts/AuthContext.jsx` (`useAuth()` → user, status, login, logout, hasRole), `components/ProtectedRoute.jsx` (`roles` prop), `layouts/MainLayout.jsx` (เพิ่มเมนู Sidebar ที่ `NAV_ITEMS`)
   API ตอบ 401 → `api.js` ล้าง token และยิง event `food-pos:unauthorized` ให้ AuthContext กลับหน้า Login
 - หน้าที่มี: `/login`, `/` (Dashboard สำหรับ admin/cashier, kitchen ถูก redirect ไป `/kitchen`), `/pos`, `/orders` (admin/cashier), `/kitchen` (ทุก role),
-  `/inventory` (admin/kitchen), `/reports` (admin, lazy), `/settings` (admin), `/orders/:id/receipt` (admin/cashier — นอก MainLayout สำหรับพิมพ์, `?print=1`; ใบเสร็จกระดาษ 57 มม. ความสูงวัดจากเนื้อหา + ฉลากกล่อง 60x40 มม. 1 ดวง/กล่อง พิมพ์แยกรอบด้วยคิว `afterprint`),
-  `/orders/:id/kitchen-ticket` (ทุก role — ใบสั่งครัว 80x80 มม. ไม่มีราคา; `utils/kitchenTicket.js` พิมพ์ผ่าน iframe ซ่อน, POS พิมพ์อัตโนมัติเมื่อส่งออเดอร์ ปิดได้ต่อเครื่อง),
-  `/orders/:id/labels` (ทุก role — สติ๊กเกอร์กล่อง 60x40 มม. + บาร์โค้ด `components/BoxLabel.jsx`/`Barcode.jsx` (jsbarcode); หน้าครัวพิมพ์อัตโนมัติเมื่อ `order:created` ถ้าเปิดสวิตช์ต่อเครื่อง — ค่าเริ่มต้นปิด),
-  `/handover` (admin/cashier — สแกนบาร์โค้ดด้วยเครื่องสแกนแบบคีย์บอร์ด/พิมพ์เลขคิว/กล้อง `BarcodeDetector` (ต้อง HTTPS), แปลงอักษรแป้นไทยเป็นตัวเลขใน `normalizeScan`, ส่งมอบแล้วพิมพ์ใบเสร็จ `?only=receipt`),
+  `/inventory` (admin/kitchen), `/reports` (admin, lazy), `/settings` (admin), `/orders/:id/receipt` (admin/cashier — นอก MainLayout สำหรับพิมพ์, `?print=1`; ใบเสร็จกระดาษ 57 มม. ความสูงวัดจากเนื้อหา + ฉลากกล่อง 1 ดวง/กล่อง พิมพ์แยกรอบด้วยคิว `afterprint`),
+  `/orders/:id/kitchen-ticket` (ทุก role — ใบสั่งครัว 80x80 มม. หรือกว้าง 57 มม. ยาวตามเนื้อหา เลือกต่อเครื่อง (`TICKET_SIZES`/`loadTicketSize` ใน `utils/kitchenTicket.js`, `components/TicketSizeSelect.jsx` ที่หน้าครัว/ใบสั่งครัว + select ใน `CartPanel` ของ POS) ไม่มีราคา; `utils/kitchenTicket.js` พิมพ์ผ่าน iframe ซ่อน, POS พิมพ์อัตโนมัติเมื่อส่งออเดอร์ ปิดได้ต่อเครื่อง),
+  `/orders/:id/labels` (ทุก role — สติ๊กเกอร์กล่อง + บาร์โค้ด ขนาด 60x40 มม. หรือกระดาษใบเสร็จ 57x50 มม. เลือกต่อเครื่อง (`LABEL_SIZES`/`loadLabelSize` ใน `utils/boxLabels.js`, ปุ่ม `components/LabelSizePicker.jsx` ที่หน้าครัว/สติ๊กเกอร์/ใบเสร็จ) `components/BoxLabel.jsx`/`Barcode.jsx` (jsbarcode); หน้าครัวพิมพ์อัตโนมัติเมื่อ `order:created` ถ้าเปิดสวิตช์ต่อเครื่อง — ค่าเริ่มต้นปิด),
+  `/handover` (admin/cashier — สแกนบาร์โค้ดด้วยเครื่องสแกนแบบคีย์บอร์ด/พิมพ์เลขคิว/กล้อง `BarcodeDetector` (ต้อง HTTPS), แปลงอักษรแป้นไทยเป็นตัวเลขใน `normalizeScan`, ไม่มีเครื่องสแกนแตะกล่องเพื่อติ๊กเอง/ปุ่มติ๊กครบทุกกล่อง, ส่งมอบแล้วพิมพ์ใบเสร็จ `?only=receipt`),
   งานพิมพ์ iframe ทั้งหมดเข้าคิวทีละงานใน `utils/printFrame.js`,
   `/menus` (ทุก role; แก้ไขได้เฉพาะ admin; การ์ดแสดงต้นทุน/กำไรต่อจานเฉพาะ admin — `GET /menus` แนบ `costing` = สูตร × ต้นทุนวัตถุดิบ + `menus.extra_cost` ที่พิมพ์เองบนการ์ด (`PATCH /menus/:id/extra-cost`); สูตรวัตถุดิบ `components/RecipeModal.jsx` — admin แก้ (พิมพ์ชื่อเองได้ ชื่อใหม่ส่ง `{ name, unit }` ให้ `recipe.service` สร้างวัตถุดิบใน transaction เดียว), kitchen ดู), `/categories`, `/menu-options`,
   `/users` (admin), `/reports/print?from&to` (admin — นอก MainLayout, A4 สำหรับ "บันทึกเป็น PDF", lazy), `/system-status` (admin), `/change-password`, `/forbidden`
