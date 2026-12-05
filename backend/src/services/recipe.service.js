@@ -1,19 +1,32 @@
 const { pool, withTransaction } = require('../config/database');
 const ApiError = require('../utils/ApiError');
+const units = require('../utils/units');
 
 /**
  * สูตรอาหาร (menu_ingredients): วัตถุดิบและปริมาณที่ใช้ต่อ 1 จาน
  * ใช้ตัดสต็อกอัตโนมัติเมื่อสร้างออเดอร์ (inventory.service.deductForOrder)
  */
 
-const toRecipeItem = (r) => ({
-  ingredientId: r.ingredient_id,
-  name: r.name,
-  unit: r.unit,
-  quantity: r.quantity,
-  stock: r.stock,
-  isActive: !!r.is_active,
-});
+/**
+ * quantity/unit = หน่วยหลักของวัตถุดิบ (ใช้ตัดสต็อก/คิดต้นทุน)
+ * displayQuantity/displayUnit = หน่วยที่เลือกไว้ในสูตร (เช่น 100 กรัม) — ไม่ได้เลือก/แปลงไม่ได้ = หน่วยหลัก
+ * units = หน่วยที่เลือกได้ของวัตถุดิบนี้
+ */
+function toRecipeItem(r) {
+  const options = units.unitOptions(r.unit);
+  const displayUnit = r.display_unit && options.includes(r.display_unit) ? r.display_unit : r.unit;
+  return {
+    ingredientId: r.ingredient_id,
+    name: r.name,
+    unit: r.unit,
+    quantity: r.quantity,
+    displayUnit,
+    displayQuantity: units.fromBase(r.quantity, r.unit, displayUnit),
+    units: options,
+    stock: r.stock,
+    isActive: !!r.is_active,
+  };
+}
 
 async function assertMenu(conn, menuId) {
   const [[menu]] = await conn.query('SELECT id, is_active FROM menus WHERE id = ?', [menuId]);
@@ -24,7 +37,7 @@ async function assertMenu(conn, menuId) {
 async function getRecipe(menuId, conn = pool) {
   await assertMenu(conn, menuId);
   const [rows] = await conn.query(
-    `SELECT mi.ingredient_id, mi.quantity, i.name, i.unit, i.quantity AS stock, i.is_active
+    `SELECT mi.ingredient_id, mi.quantity, mi.display_unit, i.name, i.unit, i.quantity AS stock, i.is_active
        FROM menu_ingredients mi JOIN ingredients i ON i.id = mi.ingredient_id
       WHERE mi.menu_id = ?
       ORDER BY i.name`,
@@ -65,12 +78,15 @@ async function resolveNewIngredients(conn, items) {
       }
       created.set(key, id);
     }
-    result.push({ ingredientId: id, quantity: item.quantity });
+    result.push({ ingredientId: id, quantity: item.quantity, displayUnit: null });
   }
   return result;
 }
 
-/** แปลงวัตถุดิบใหม่ + ตรวจว่าไม่ซ้ำ มีอยู่จริง และเปิดใช้งาน -> [{ ingredientId, quantity }] */
+/**
+ * แปลงวัตถุดิบใหม่ + ตรวจว่าไม่ซ้ำ มีอยู่จริง และเปิดใช้งาน
+ * แล้วแปลงปริมาณจากหน่วยที่เลือก (displayUnit) เป็นหน่วยหลัก -> [{ ingredientId, quantity, displayUnit }]
+ */
 async function resolveAndValidate(conn, rawItems) {
   const items = await resolveNewIngredients(conn, rawItems);
   if (new Set(items.map((i) => i.ingredientId)).size !== items.length) {
@@ -78,15 +94,32 @@ async function resolveAndValidate(conn, rawItems) {
   }
   if (items.length) {
     const ids = items.map((i) => i.ingredientId);
-    const [rows] = await conn.query('SELECT id, name, is_active FROM ingredients WHERE id IN (?)', [ids]);
+    const [rows] = await conn.query('SELECT id, name, unit, is_active FROM ingredients WHERE id IN (?)', [ids]);
     const byId = new Map(rows.map((r) => [r.id, r]));
     for (const id of ids) {
       const ing = byId.get(id);
       if (!ing) throw ApiError.badRequest('ไม่พบวัตถุดิบที่เลือก');
       if (!ing.is_active) throw ApiError.badRequest(`วัตถุดิบ "${ing.name}" ถูกปิดใช้งานแล้ว`);
     }
+    return items.map((item) => convertUnit(item, byId.get(item.ingredientId)));
   }
   return items;
+}
+
+/** ปริมาณในหน่วยที่เลือก -> หน่วยหลักของวัตถุดิบ (เก็บ display_unit ไว้แสดงผล; หน่วยหลัก = NULL) */
+function convertUnit(item, ing) {
+  const displayUnit = item.displayUnit && item.displayUnit !== ing.unit ? item.displayUnit : null;
+  if (!displayUnit) return { ...item, displayUnit: null };
+  if (!units.unitOptions(ing.unit).includes(displayUnit)) {
+    throw ApiError.badRequest(`หน่วย "${displayUnit}" ใช้กับ "${ing.name}" ไม่ได้ (หน่วยหลัก ${ing.unit})`);
+  }
+  const quantity = units.toBase(item.quantity, ing.unit, displayUnit);
+  if (!quantity) {
+    throw ApiError.badRequest(
+      `ปริมาณของ "${ing.name}" ละเอียดเกินไป — ใส่ได้ทีละ ${units.minStep(ing.unit, displayUnit)} ${displayUnit}`
+    );
+  }
+  return { ...item, quantity, displayUnit };
 }
 
 // ---------------------------------------------------------------------
@@ -107,7 +140,7 @@ async function assertOption(conn, optionId, lock = false) {
 async function getOptionRecipe(optionId, conn = pool) {
   const opt = await assertOption(conn, optionId);
   const [rows] = await conn.query(
-    `SELECT oi.ingredient_id, oi.quantity, i.name, i.unit, i.quantity AS stock, i.is_active
+    `SELECT oi.ingredient_id, oi.quantity, oi.display_unit, i.name, i.unit, i.quantity AS stock, i.is_active
        FROM option_ingredients oi JOIN ingredients i ON i.id = oi.ingredient_id
       WHERE oi.option_id = ?
       ORDER BY i.name`,
@@ -123,8 +156,8 @@ async function setOptionRecipe(optionId, { extraPercent, items: rawItems }) {
     await conn.query('UPDATE menu_options SET recipe_extra_percent = ? WHERE id = ?', [extraPercent, optionId]);
     await conn.query('DELETE FROM option_ingredients WHERE option_id = ?', [optionId]);
     if (items.length) {
-      await conn.query('INSERT INTO option_ingredients (option_id, ingredient_id, quantity) VALUES ?', [
-        items.map((i) => [optionId, i.ingredientId, i.quantity]),
+      await conn.query('INSERT INTO option_ingredients (option_id, ingredient_id, quantity, display_unit) VALUES ?', [
+        items.map((i) => [optionId, i.ingredientId, i.quantity, i.displayUnit]),
       ]);
     }
     return getOptionRecipe(optionId, conn);
@@ -133,7 +166,8 @@ async function setOptionRecipe(optionId, { extraPercent, items: rawItems }) {
 
 /**
  * แทนที่สูตรทั้งหมดของเมนู
- * items: [{ ingredientId, quantity }] หรือ [{ name, unit, quantity }] (วัตถุดิบใหม่ที่พิมพ์เอง)
+ * items: [{ ingredientId, quantity, displayUnit? }] หรือ [{ name, unit, quantity }] (วัตถุดิบใหม่ที่พิมพ์เอง)
+ * quantity อยู่ในหน่วย displayUnit (ไม่ส่ง = หน่วยหลักของวัตถุดิบ)
  * วัตถุดิบต้องมีอยู่และเปิดใช้งาน และห้ามซ้ำกันในสูตร
  */
 async function setRecipe(menuId, rawItems) {
@@ -144,8 +178,8 @@ async function setRecipe(menuId, rawItems) {
     const items = await resolveAndValidate(conn, rawItems);
     await conn.query('DELETE FROM menu_ingredients WHERE menu_id = ?', [menuId]);
     if (items.length) {
-      await conn.query('INSERT INTO menu_ingredients (menu_id, ingredient_id, quantity) VALUES ?', [
-        items.map((i) => [menuId, i.ingredientId, i.quantity]),
+      await conn.query('INSERT INTO menu_ingredients (menu_id, ingredient_id, quantity, display_unit) VALUES ?', [
+        items.map((i) => [menuId, i.ingredientId, i.quantity, i.displayUnit]),
       ]);
     }
     return getRecipe(menuId, conn);

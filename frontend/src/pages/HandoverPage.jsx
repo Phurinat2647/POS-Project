@@ -134,6 +134,21 @@ export default function HandoverPage() {
     focusInput();
   };
 
+  /** ติ๊กกล่องเองจากรายการ (ไม่มีเครื่องสแกน / บาร์โค้ดอ่านไม่ได้) — กดซ้ำเพื่อเอาออก */
+  const toggleBox = (no) =>
+    setScanned((s) => {
+      const next = new Set(s);
+      if (next.has(no)) next.delete(no);
+      else next.add(no);
+      return next;
+    });
+
+  const checkAllBoxes = () => {
+    if (!current) return;
+    setScanned(new Set(Array.from({ length: current.boxes }, (_, i) => i + 1)));
+    focusInput();
+  };
+
   const togglePrint = (on) => {
     setPrintReceipt(on);
     savePrintPref(on);
@@ -144,8 +159,8 @@ export default function HandoverPage() {
     if (scanned.size < boxes) {
       const ok = await Swal.fire({
         icon: 'warning',
-        title: t('สแกนยังไม่ครบ'),
-        text: t('สแกนแล้ว {0}/{1} กล่อง — ส่งมอบเลยหรือไม่?', [scanned.size, boxes]),
+        title: t('ตรวจกล่องยังไม่ครบ'),
+        text: t('ตรวจแล้ว {0}/{1} กล่อง — ส่งมอบเลยหรือไม่?', [scanned.size, boxes]),
         showCancelButton: true,
         confirmButtonText: t('ส่งมอบ'),
         cancelButtonText: t('ยกเลิก'),
@@ -208,6 +223,8 @@ export default function HandoverPage() {
               delivering={delivering}
               printReceipt={printReceipt}
               onTogglePrint={togglePrint}
+              onToggleBox={toggleBox}
+              onCheckAll={checkAllBoxes}
               onDeliver={deliver}
               onPay={() => setPaying(true)}
               onClear={clear}
@@ -291,7 +308,7 @@ function Badge({ map, value }) {
   return s ? <span className={`badge ${s.className}`}>{s.label}</span> : null;
 }
 
-function CurrentOrder({ order, boxes, scanned, delivering, printReceipt, onTogglePrint, onDeliver, onPay, onClear }) {
+function CurrentOrder({ order, boxes, scanned, delivering, printReceipt, onTogglePrint, onToggleBox, onCheckAll, onDeliver, onPay, onClear }) {
   const labels = buildBoxLabels(order.items);
   const PlaceIcon = order.orderType === 'dine_in' ? Utensils : ShoppingBag;
   const delivered = order.status === 'delivered';
@@ -300,6 +317,7 @@ function CurrentOrder({ order, boxes, scanned, delivering, printReceipt, onToggl
   const unpaid = order.paymentStatus !== 'paid';
   const canDeliver = order.status === 'completed' && !unpaid && !delivering;
   const allScanned = scanned.size >= boxes;
+  const editable = !delivered && !cancelled;
 
   return (
     <section className="card overflow-hidden">
@@ -347,25 +365,38 @@ function CurrentOrder({ order, boxes, scanned, delivering, printReceipt, onToggl
         )}
 
         <div>
-          <p className="mb-1.5 text-sm font-medium">
-            {t('กล่องที่สแกนแล้ว')}{' '}
-            <span className={allScanned ? 'text-success' : 'text-warning'}>
-              {scanned.size}/{boxes}
-            </span>
-          </p>
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium">
+              {t('กล่องที่ตรวจแล้ว')}{' '}
+              <span className={allScanned ? 'text-success' : 'text-warning'}>
+                {scanned.size}/{boxes}
+              </span>
+            </p>
+            {editable && !allScanned && (
+              <button type="button" className="btn-outline px-3 py-1.5 text-xs" onClick={onCheckAll}>
+                <CircleCheck size={14} /> {t('ติ๊กครบทุกกล่อง')}
+              </button>
+            )}
+          </div>
+          {editable && <p className="mb-1.5 text-xs text-slate-500">{t('สแกนบาร์โค้ด หรือแตะที่กล่องเพื่อติ๊กเอง')}</p>}
           <ul className="grid gap-1.5 sm:grid-cols-2">
             {labels.map((l) => {
               const ok = scanned.has(l.no);
               return (
-                <li
-                  key={l.key}
-                  className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${ok ? 'border-green-300 bg-green-50' : 'border-dashed border-slate-300'}`}
-                >
-                  {ok ? <CircleCheck size={18} className="shrink-0 text-green-600" /> : <span className="h-[18px] w-[18px] shrink-0 rounded-full border-2 border-slate-300" />}
-                  <span className="shrink-0 font-semibold tabular-nums">
-                    {l.no}/{l.total}
-                  </span>
-                  <span className="truncate">{localName(l.item, 'menuName')}</span>
+                <li key={l.key}>
+                  <button
+                    type="button"
+                    onClick={() => onToggleBox(l.no)}
+                    disabled={!editable}
+                    aria-pressed={ok}
+                    className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition enabled:cursor-pointer enabled:hover:border-primary-800 ${ok ? 'border-green-300 bg-green-50' : 'border-dashed border-slate-300 bg-white'}`}
+                  >
+                    {ok ? <CircleCheck size={18} className="shrink-0 text-green-600" /> : <span className="h-[18px] w-[18px] shrink-0 rounded-full border-2 border-slate-300" />}
+                    <span className="shrink-0 font-semibold tabular-nums">
+                      {l.no}/{l.total}
+                    </span>
+                    <span className="truncate">{localName(l.item, 'menuName')}</span>
+                  </button>
                 </li>
               );
             })}

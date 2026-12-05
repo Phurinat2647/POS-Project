@@ -3,8 +3,37 @@
  * บาร์โค้ด (Code128) = "<เลขออเดอร์>-<ลำดับกล่อง>" เช่น 20261128-0001-2 — ตรงกับ parseBoxCode ใน backend order.service
  */
 
-export const LABEL_WIDTH_MM = 60;
-export const LABEL_HEIGHT_MM = 40;
+import { t } from '../i18n';
+
+/**
+ * ขนาดสติ๊กเกอร์ (เลือกได้ต่อเครื่อง — ขึ้นกับเครื่องพิมพ์ที่ต่ออยู่)
+ * - sticker : สติ๊กเกอร์ 60x40 มม. (เครื่องพิมพ์สติ๊กเกอร์)
+ * - receipt : กระดาษม้วนใบเสร็จกว้าง 57 มม. (พื้นที่พิมพ์จริง ~48 มม.) 1 ดวงต่อ 1 หน้า — พิมพ์ด้วยเครื่องพิมพ์ใบเสร็จเครื่องเดียวได้
+ */
+export const LABEL_SIZES = {
+  sticker: { key: 'sticker', widthMm: 60, heightMm: 40, padXMm: 2.5, label: t('สติ๊กเกอร์ 60×40 มม.') },
+  receipt: { key: 'receipt', widthMm: 57, heightMm: 50, padXMm: 4.5, label: t('กระดาษใบเสร็จ 57 มม.') },
+};
+const SIZE_KEY = 'food_pos_label_size';
+
+export function loadLabelSize() {
+  try {
+    return LABEL_SIZES[localStorage.getItem(SIZE_KEY)] || LABEL_SIZES.sticker;
+  } catch {
+    return LABEL_SIZES.sticker;
+  }
+}
+
+export function saveLabelSize(key) {
+  try {
+    localStorage.setItem(SIZE_KEY, key);
+  } catch {
+    /* storage ไม่พร้อมใช้งาน — ใช้ค่าเฉพาะครั้งนี้ */
+  }
+}
+
+/** @page ของสติ๊กเกอร์ (1 ดวง = 1 หน้า) */
+export const labelPageCss = (size) => `@page { size: ${size.widthMm}mm ${size.heightMm}mm; margin: 0; }`;
 
 /** รายการสติ๊กเกอร์ของออเดอร์: [{ key, item, no, total }] */
 export function buildBoxLabels(items) {

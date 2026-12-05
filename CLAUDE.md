@@ -119,6 +119,8 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
     `restockForOrder` คืนตามรายการที่ตัดจริงของออเดอร์นั้น (ไม่ใช่สูตรปัจจุบัน) เมื่อ **ยกเลิก**; ล็อกวัตถุดิบเรียงตาม id กัน deadlock
   - **ตัวเลือกตัดสต็อกด้วย** (`inventory.service.lineUsage`): ต่อจาน = สูตรเมนู × (100 + Σ`menu_options.recipe_extra_percent`)/100 (เช่น พิเศษ = 50)
     + วัตถุดิบของตัวเลือก `option_ingredients` (เช่น ไข่ดาว = ไข่ไก่ 1) แล้วคูณจำนวนจาน — รวมขนาดค่าเริ่มต้นที่ระบบเลือกให้;
+    **หน่วยในสูตร**: `menu_ingredients/option_ingredients.quantity` เป็นหน่วยหลักของวัตถุดิบเสมอ, `display_unit` = หน่วยที่เลือกใน `RecipeModal` (กิโลกรัม↔ขีด/กรัม, ลิตร↔มิลลิลิตร/ช้อนโต๊ะ/ช้อนชา) —
+    ส่ง `{ ingredientId, quantity (หน่วยที่เลือก), displayUnit }` แล้ว `recipe.service.convertUnit` แปลงเป็นหน่วยหลัก (ละเอียดเกิน 0.001 หน่วยหลัก → 400); ตาราง `backend/src/utils/units.js` ต้องตรงกับ `frontend/src/utils/units.js`;
     แก้ที่ `GET/PUT /menu-options/:id/recipe` (admin, `recipe.service.get/setOptionRecipe`) — หน้า `/menu-options` ปุ่มหมวกเชฟ (`RecipeModal option=`);
     เมนูหมดอัตโนมัติยังคิดจากสูตรเมนูอย่างเดียว; ค่าตั้งต้นใน `OPTION_RECIPES` ของ `database/recipes.js` (จับคู่ด้วยชื่อตัวเลือก)
 - **ผู้ใช้** (`user.service.js`, admin เท่านั้น) — ห้ามแก้ role/ปิด/ลบ/รีเซ็ตรหัส ของตัวเอง, ต้องเหลือ admin ที่ active ≥ 1 (ล็อก FOR UPDATE),
@@ -161,10 +163,10 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
 - Auth: `contexts/AuthContext.jsx` (`useAuth()` → user, status, login, logout, hasRole), `components/ProtectedRoute.jsx` (`roles` prop), `layouts/MainLayout.jsx` (เพิ่มเมนู Sidebar ที่ `NAV_ITEMS`)
   API ตอบ 401 → `api.js` ล้าง token และยิง event `food-pos:unauthorized` ให้ AuthContext กลับหน้า Login
 - หน้าที่มี: `/login`, `/` (Dashboard สำหรับ admin/cashier, kitchen ถูก redirect ไป `/kitchen`), `/pos`, `/orders` (admin/cashier), `/kitchen` (ทุก role),
-  `/inventory` (admin/kitchen), `/reports` (admin, lazy), `/settings` (admin), `/orders/:id/receipt` (admin/cashier — นอก MainLayout สำหรับพิมพ์, `?print=1`; ใบเสร็จกระดาษ 57 มม. ความสูงวัดจากเนื้อหา + ฉลากกล่อง 60x40 มม. 1 ดวง/กล่อง พิมพ์แยกรอบด้วยคิว `afterprint`),
-  `/orders/:id/kitchen-ticket` (ทุก role — ใบสั่งครัว 80x80 มม. ไม่มีราคา; `utils/kitchenTicket.js` พิมพ์ผ่าน iframe ซ่อน, POS พิมพ์อัตโนมัติเมื่อส่งออเดอร์ ปิดได้ต่อเครื่อง),
-  `/orders/:id/labels` (ทุก role — สติ๊กเกอร์กล่อง 60x40 มม. + บาร์โค้ด `components/BoxLabel.jsx`/`Barcode.jsx` (jsbarcode); หน้าครัวพิมพ์อัตโนมัติเมื่อ `order:created` ถ้าเปิดสวิตช์ต่อเครื่อง — ค่าเริ่มต้นปิด),
-  `/handover` (admin/cashier — สแกนบาร์โค้ดด้วยเครื่องสแกนแบบคีย์บอร์ด/พิมพ์เลขคิว/กล้อง `BarcodeDetector` (ต้อง HTTPS), แปลงอักษรแป้นไทยเป็นตัวเลขใน `normalizeScan`, ส่งมอบแล้วพิมพ์ใบเสร็จ `?only=receipt`),
+  `/inventory` (admin/kitchen), `/reports` (admin, lazy), `/settings` (admin), `/orders/:id/receipt` (admin/cashier — นอก MainLayout สำหรับพิมพ์, `?print=1`; ใบเสร็จกระดาษ 57 มม. ความสูงวัดจากเนื้อหา + ฉลากกล่อง 1 ดวง/กล่อง พิมพ์แยกรอบด้วยคิว `afterprint`),
+  `/orders/:id/kitchen-ticket` (ทุก role — ใบสั่งครัว 80x80 มม. หรือกว้าง 57 มม. ยาวตามเนื้อหา เลือกต่อเครื่อง (`TICKET_SIZES`/`loadTicketSize` ใน `utils/kitchenTicket.js`, `components/TicketSizeSelect.jsx` ที่หน้าครัว/ใบสั่งครัว + select ใน `CartPanel` ของ POS) ไม่มีราคา; `utils/kitchenTicket.js` พิมพ์ผ่าน iframe ซ่อน, POS พิมพ์อัตโนมัติเมื่อส่งออเดอร์ ปิดได้ต่อเครื่อง),
+  `/orders/:id/labels` (ทุก role — สติ๊กเกอร์กล่อง + บาร์โค้ด ขนาด 60x40 มม. หรือกระดาษใบเสร็จ 57x50 มม. เลือกต่อเครื่อง (`LABEL_SIZES`/`loadLabelSize` ใน `utils/boxLabels.js`, ปุ่ม `components/LabelSizePicker.jsx` ที่หน้าครัว/สติ๊กเกอร์/ใบเสร็จ) `components/BoxLabel.jsx`/`Barcode.jsx` (jsbarcode); หน้าครัวพิมพ์อัตโนมัติเมื่อ `order:created` ถ้าเปิดสวิตช์ต่อเครื่อง — ค่าเริ่มต้นปิด),
+  `/handover` (admin/cashier — สแกนบาร์โค้ดด้วยเครื่องสแกนแบบคีย์บอร์ด/พิมพ์เลขคิว/กล้อง `BarcodeDetector` (ต้อง HTTPS), แปลงอักษรแป้นไทยเป็นตัวเลขใน `normalizeScan`, ไม่มีเครื่องสแกนแตะกล่องเพื่อติ๊กเอง/ปุ่มติ๊กครบทุกกล่อง, ส่งมอบแล้วพิมพ์ใบเสร็จ `?only=receipt`),
   งานพิมพ์ iframe ทั้งหมดเข้าคิวทีละงานใน `utils/printFrame.js`,
   `/menus` (ทุก role; แก้ไขได้เฉพาะ admin; การ์ดแสดงต้นทุน/กำไรต่อจานเฉพาะ admin — `GET /menus` แนบ `costing` = สูตร × ต้นทุนวัตถุดิบ + `menus.extra_cost` ที่พิมพ์เองบนการ์ด (`PATCH /menus/:id/extra-cost`); สูตรวัตถุดิบ `components/RecipeModal.jsx` — admin แก้ (พิมพ์ชื่อเองได้ ชื่อใหม่ส่ง `{ name, unit }` ให้ `recipe.service` สร้างวัตถุดิบใน transaction เดียว), kitchen ดู), `/categories`, `/menu-options`,
   `/users` (admin), `/reports/print?from&to` (admin — นอก MainLayout, A4 สำหรับ "บันทึกเป็น PDF", lazy), `/system-status` (admin), `/change-password`, `/forbidden`

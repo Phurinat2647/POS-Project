@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { Printer, X } from 'lucide-react';
 import BoxLabel from '../components/BoxLabel';
+import LabelSizePicker from '../components/LabelSizePicker';
 import { ErrorState, LoadingState } from '../components/States';
 import { optionText } from '../components/OrderItems';
 import { getReceipt } from '../services/order.service';
-import { LABEL_HEIGHT_MM, LABEL_WIDTH_MM, buildBoxLabels } from '../utils/boxLabels';
+import { buildBoxLabels, labelPageCss, loadLabelSize } from '../utils/boxLabels';
 import { formatCurrency, formatDateTime } from '../utils/format';
 import { ORDER_TYPE } from '../utils/labels';
 import { localName, t } from '../i18n';
@@ -16,7 +17,7 @@ const money = (v) => formatCurrency(v).replace(t('฿'), '');
 /**
  * ขนาดกระดาษ (มม.)
  * - ใบเสร็จ: กระดาษม้วนความร้อนกว้าง 57 มม. (พื้นที่พิมพ์จริง ~48 มม.) ความยาวตามเนื้อหา
- * - ฉลากกล่อง: สติ๊กเกอร์ 60 x 40 มม. 1 ดวงต่อ 1 กล่อง (utils/boxLabels.js)
+ * - ฉลากกล่อง: 1 ดวงต่อ 1 กล่อง — สติ๊กเกอร์ 60 x 40 มม. หรือกระดาษใบเสร็จ 57 มม. ตามที่เลือกในเครื่อง (utils/boxLabels.js)
  */
 const RECEIPT_WIDTH_MM = 57;
 const PX_TO_MM = 25.4 / 96;
@@ -49,8 +50,8 @@ function saveMode(v) {
 const targetsOf = (m) => (m === 'both' ? ['receipt', 'labels'] : [m === 'labels' ? 'labels' : 'receipt']);
 
 /** ขนาดหน้าของการพิมพ์แต่ละแบบ (คนละขนาดกระดาษ จึงพิมพ์แยกครั้งกัน) */
-function pageCss(target, receiptHeightMm) {
-  if (target === 'labels') return `@page { size: ${LABEL_WIDTH_MM}mm ${LABEL_HEIGHT_MM}mm; margin: 0; }`;
+function pageCss(target, receiptHeightMm, labelSize) {
+  if (target === 'labels') return labelPageCss(labelSize);
   // Chrome ไม่รองรับความสูง auto — ใช้ความสูงจริงของใบเสร็จที่วัดได้
   return `@page { size: ${RECEIPT_WIDTH_MM}mm ${receiptHeightMm}mm; margin: 0; }`;
 }
@@ -70,6 +71,7 @@ export default function ReceiptPage() {
   const [mode, setMode] = useState(loadMode);
   const [queue, setQueue] = useState([]); // รายการที่รอพิมพ์ เช่น ['receipt', 'labels']
   const [receiptHeightMm, setReceiptHeightMm] = useState(100);
+  const [labelSize, setLabelSize] = useState(loadLabelSize);
   const receiptRef = useRef(null);
   const printed = useRef(false);
 
@@ -129,7 +131,7 @@ export default function ReceiptPage() {
 
   return (
     <div className="min-h-full bg-slate-100 py-6 print:bg-white print:py-0">
-      <style>{`@media print { ${pageCss(printing, receiptHeightMm)} html, body { margin: 0; } }`}</style>
+      <style>{`@media print { ${pageCss(printing, receiptHeightMm, labelSize)} html, body { margin: 0; } }`}</style>
 
       {!embedded && !only && (
       <div className="mx-auto mb-3 flex max-w-[80mm] flex-col gap-1 px-2 print:hidden">
@@ -139,8 +141,13 @@ export default function ReceiptPage() {
             {m.label}
           </label>
         ))}
+        {mode !== 'receipt' && <LabelSizePicker value={labelSize} onChange={setLabelSize} className="mt-1 self-start" />}
         {mode === 'both' && (
-          <p className="text-xs text-slate-500">{t('พิมพ์แยก 2 ครั้ง: ใบเสร็จ (57 มม.) แล้วตามด้วยฉลาก (60x40 มม.) — เลือกเครื่องพิมพ์ให้ตรงแต่ละครั้ง')}</p>
+          <p className="text-xs text-slate-500">
+            {labelSize.key === 'receipt'
+              ? t('พิมพ์ 2 ครั้ง: ใบเสร็จ แล้วตามด้วยฉลากกล่อง — ใช้เครื่องพิมพ์ใบเสร็จเครื่องเดียวกันได้')
+              : t('พิมพ์แยก 2 ครั้ง: ใบเสร็จ (57 มม.) แล้วตามด้วยฉลาก (60x40 มม.) — เลือกเครื่องพิมพ์ให้ตรงแต่ละครั้ง')}
+          </p>
         )}
       </div>
       )}
@@ -224,11 +231,11 @@ export default function ReceiptPage() {
       {boxes.length > 0 && (
         <section className={`mt-6 print:mt-0 ${hideWhen('labels')}`}>
           <p className="mb-1 text-center text-xs text-slate-500 print:hidden">
-            {t('ฉลากกล่อง')} {boxes.length} {t('ดวง (')}{LABEL_WIDTH_MM}x{LABEL_HEIGHT_MM} {t('มม.)')}
+            {t('ฉลากกล่อง')} {boxes.length} {t('ดวง (')}{labelSize.widthMm}x{labelSize.heightMm} {t('มม.)')}
           </p>
           <div className="flex flex-col items-center gap-3 print:block">
             {boxes.map((box) => (
-              <BoxLabel key={box.key} box={box} order={order} />
+              <BoxLabel key={box.key} box={box} order={order} size={labelSize} />
             ))}
           </div>
         </section>

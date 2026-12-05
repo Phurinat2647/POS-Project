@@ -222,6 +222,20 @@ const MIGRATIONS = [
       }
     },
   },
+  {
+    name: 'เลือกหน่วยในสูตรอาหาร (menu_ingredients/option_ingredients.display_unit)',
+    async run() {
+      for (const table of ['menu_ingredients', 'option_ingredients']) {
+        if (!(await columnExists(table, 'display_unit'))) {
+          await pool.query(
+            `ALTER TABLE \`${table}\` ADD COLUMN \`display_unit\` VARCHAR(20) NULL
+               COMMENT 'หน่วยที่เลือกแสดงในสูตร เช่น กรัม (quantity ยังเป็นหน่วยหลักของวัตถุดิบ) — NULL = หน่วยหลัก' AFTER \`quantity\``
+          );
+          console.log(`  + ${table}.display_unit`);
+        }
+      }
+    },
+  },
 ];
 
 (async () => {
