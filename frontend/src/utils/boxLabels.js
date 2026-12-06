@@ -8,12 +8,17 @@ import { t } from '../i18n';
 /**
  * ขนาดสติ๊กเกอร์ (เลือกได้ต่อเครื่อง — ขึ้นกับเครื่องพิมพ์ที่ต่ออยู่)
  * - sticker : สติ๊กเกอร์ 60x40 มม. (เครื่องพิมพ์สติ๊กเกอร์)
- * - receipt : กระดาษม้วนใบเสร็จกว้าง 57 มม. (พื้นที่พิมพ์จริง ~48 มม.) 1 ดวงต่อ 1 หน้า — พิมพ์ด้วยเครื่องพิมพ์ใบเสร็จเครื่องเดียวได้
+ * - receipt : กระดาษม้วนใบเสร็จกว้าง 57 มม. ทุกดวงต่อกันเป็นแถบเดียว (ความสูงตามเนื้อหา มีเส้นประให้ฉีก)
+ *             ขอบ 1 มม. เพราะเครื่องพิมพ์ความร้อน (SUNMI) ย่อทั้งหน้าลงพื้นที่พิมพ์ ~48 มม. เองอยู่แล้ว
+ *             — พิมพ์ด้วยเครื่องพิมพ์ใบเสร็จเครื่องเดียวได้ (heightMm = null)
  */
 export const LABEL_SIZES = {
   sticker: { key: 'sticker', widthMm: 60, heightMm: 40, padXMm: 2.5, label: t('สติ๊กเกอร์ 60×40 มม.') },
-  receipt: { key: 'receipt', widthMm: 57, heightMm: 50, padXMm: 4.5, label: t('กระดาษใบเสร็จ 57 มม.') },
+  receipt: { key: 'receipt', widthMm: 57, heightMm: null, padXMm: 1, label: t('กระดาษใบเสร็จ 57 มม.') },
 };
+
+/** ขนาดสำหรับแสดงผล เช่น "60x40" หรือ "57" */
+export const sizeMmText = (size) => (size.heightMm ? `${size.widthMm}x${size.heightMm}` : `${size.widthMm}`);
 const SIZE_KEY = 'food_pos_label_size';
 
 export function loadLabelSize() {
@@ -32,8 +37,9 @@ export function saveLabelSize(key) {
   }
 }
 
-/** @page ของสติ๊กเกอร์ (1 ดวง = 1 หน้า) */
-export const labelPageCss = (size) => `@page { size: ${size.widthMm}mm ${size.heightMm}mm; margin: 0; }`;
+/** @page ของฉลาก — สติ๊กเกอร์ 1 ดวง = 1 หน้า, กระดาษใบเสร็จ = แถบเดียวสูง stripHeightMm (วัดจากเนื้อหา) */
+export const labelPageCss = (size, stripHeightMm = 100) =>
+  `@page { size: ${size.widthMm}mm ${size.heightMm ?? stripHeightMm}mm; margin: 0; }`;
 
 /** รายการสติ๊กเกอร์ของออเดอร์: [{ key, item, no, total }] */
 export function buildBoxLabels(items) {
