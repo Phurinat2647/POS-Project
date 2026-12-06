@@ -73,32 +73,34 @@ export default function KitchenTicketPage() {
 
       <article
         ref={ticketRef}
-        className={`mx-auto box-border bg-white text-[12px] leading-snug text-black shadow print:shadow-none ${
-          narrow ? 'w-[57mm] px-[4.5mm] py-[3mm]' : 'min-h-[80mm] w-[80mm] p-[3mm] print:min-h-0 print:w-auto print:p-0'
+        className={`mx-auto box-border bg-white ${narrow ? 'text-[14px]' : 'text-[12px]'} leading-snug text-black shadow print:shadow-none ${
+          narrow ? 'w-[57mm] px-[1mm] py-[2mm]' : 'min-h-[80mm] w-[80mm] p-[3mm] print:min-h-0 print:w-auto print:p-0'
         }`}
       >
         <header className="flex items-start justify-between gap-2">
           <div>
             <p className="text-[11px] font-semibold">{t('ใบสั่งครัว')}</p>
-            <p className={`${narrow ? 'text-[22px]' : 'text-[24px]'} leading-none font-bold`}>#{order.orderNo.split('-')[1]}</p>
+            <p className={`${narrow ? 'text-[28px]' : 'text-[24px]'} leading-none font-bold`}>#{order.orderNo.split('-')[1]}</p>
           </div>
-          <p className={`pt-2.5 text-right ${narrow ? 'text-[15px]' : 'text-[17px]'} leading-tight font-bold`}>{place}</p>
+          <p className={`pt-2.5 text-right ${narrow ? 'text-[19px]' : 'text-[17px]'} leading-tight font-bold`}>{place}</p>
         </header>
-        <div className={`mt-0.5 flex gap-x-2 text-[10px] ${narrow ? 'flex-col' : 'justify-between'}`}>
+        <div className={`mt-0.5 flex gap-x-2 ${narrow ? 'text-[12px]' : 'text-[10px]'} ${narrow ? 'flex-col' : 'justify-between'}`}>
           <span>{order.orderNo}</span>
           <span>{formatDateTime(order.createdAt)}</span>
         </div>
-        {order.cashierName && <p className="text-[10px]">{t('พนักงาน:')} {order.cashierName}</p>}
+        {order.cashierName && <p className={narrow ? 'text-[12px]' : 'text-[10px]'}>{t('พนักงาน:')} {order.cashierName}</p>}
         <hr className="my-1 border-t-2 border-dashed border-black" />
 
         <ul className="space-y-1">
           {order.items.map((i) => (
             <li key={i.id} className="break-inside-avoid">
-              <p className="text-[15px] leading-tight font-bold">
+              <p className={`${narrow ? 'text-[18px]' : 'text-[15px]'} leading-tight font-bold`}>
                 {i.quantity} × {localName(i, 'menuName')}
               </p>
-              {i.options.length > 0 && <p className="pl-5 text-[12px] leading-tight">+ {optionText(i.options)}</p>}
-              {i.note && <p className="pl-5 text-[13px] leading-tight font-bold">* {i.note}</p>}
+              {i.options.length > 0 && (
+                <p className={`pl-5 ${narrow ? 'text-[14px]' : 'text-[12px]'} leading-tight`}>+ {optionText(i.options)}</p>
+              )}
+              {i.note && <p className={`pl-5 ${narrow ? 'text-[15px]' : 'text-[13px]'} leading-tight font-bold`}>* {i.note}</p>}
             </li>
           ))}
         </ul>
@@ -107,7 +109,7 @@ export default function KitchenTicketPage() {
           <p className="mt-2 break-inside-avoid border-2 border-black px-1.5 py-1 text-[13px] font-semibold">{t('หมายเหตุ:')} {order.note}</p>
         )}
         <hr className="my-1 border-t-2 border-dashed border-black" />
-        <p className="text-center text-[11px]">{t('รวม')} {count} {t('รายการ')}</p>
+        <p className={`text-center ${narrow ? 'text-[13px]' : 'text-[11px]'}`}>{t('รวม')} {count} {t('รายการ')}</p>
       </article>
     </div>
   );

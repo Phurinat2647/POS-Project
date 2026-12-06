@@ -6,7 +6,7 @@ import LabelSizePicker from '../components/LabelSizePicker';
 import { ErrorState, LoadingState } from '../components/States';
 import { optionText } from '../components/OrderItems';
 import { getReceipt } from '../services/order.service';
-import { buildBoxLabels, labelPageCss, loadLabelSize } from '../utils/boxLabels';
+import { buildBoxLabels, labelPageCss, loadLabelSize, sizeMmText } from '../utils/boxLabels';
 import { formatCurrency, formatDateTime } from '../utils/format';
 import { ORDER_TYPE } from '../utils/labels';
 import { localName, t } from '../i18n';
@@ -50,8 +50,8 @@ function saveMode(v) {
 const targetsOf = (m) => (m === 'both' ? ['receipt', 'labels'] : [m === 'labels' ? 'labels' : 'receipt']);
 
 /** ขนาดหน้าของการพิมพ์แต่ละแบบ (คนละขนาดกระดาษ จึงพิมพ์แยกครั้งกัน) */
-function pageCss(target, receiptHeightMm, labelSize) {
-  if (target === 'labels') return labelPageCss(labelSize);
+function pageCss(target, receiptHeightMm, labelSize, labelsHeightMm) {
+  if (target === 'labels') return labelPageCss(labelSize, labelsHeightMm);
   // Chrome ไม่รองรับความสูง auto — ใช้ความสูงจริงของใบเสร็จที่วัดได้
   return `@page { size: ${RECEIPT_WIDTH_MM}mm ${receiptHeightMm}mm; margin: 0; }`;
 }
@@ -72,7 +72,9 @@ export default function ReceiptPage() {
   const [queue, setQueue] = useState([]); // รายการที่รอพิมพ์ เช่น ['receipt', 'labels']
   const [receiptHeightMm, setReceiptHeightMm] = useState(100);
   const [labelSize, setLabelSize] = useState(loadLabelSize);
+  const [labelsHeightMm, setLabelsHeightMm] = useState(100);
   const receiptRef = useRef(null);
+  const labelsRef = useRef(null);
   const printed = useRef(false);
 
   const changeMode = (v) => {
@@ -94,6 +96,12 @@ export default function ReceiptPage() {
     const h = receiptRef.current.getBoundingClientRect().height * PX_TO_MM;
     setReceiptHeightMm(Math.ceil(h) + 2);
   }, [data]);
+
+  // ฉลากบนกระดาษใบเสร็จพิมพ์ต่อกันเป็นแถบเดียว — วัดความสูงรวมเช่นเดียวกับใบเสร็จ
+  useEffect(() => {
+    if (!labelsRef.current) return;
+    setLabelsHeightMm(Math.ceil(labelsRef.current.getBoundingClientRect().height * PX_TO_MM) + 2);
+  }, [data, labelSize]);
 
   const only = ['receipt', 'labels'].includes(params.get('only')) ? params.get('only') : null;
   const embedded = window.self !== window.top;
@@ -131,7 +139,7 @@ export default function ReceiptPage() {
 
   return (
     <div className="min-h-full bg-slate-100 py-6 print:bg-white print:py-0">
-      <style>{`@media print { ${pageCss(printing, receiptHeightMm, labelSize)} html, body { margin: 0; } }`}</style>
+      <style>{`@media print { ${pageCss(printing, receiptHeightMm, labelSize, labelsHeightMm)} html, body { margin: 0; } }`}</style>
 
       {!embedded && !only && (
       <div className="mx-auto mb-3 flex max-w-[80mm] flex-col gap-1 px-2 print:hidden">
@@ -165,17 +173,17 @@ export default function ReceiptPage() {
 
       <section className={hideWhen('receipt')}>
         <p className="mb-1 text-center text-xs text-slate-500 print:hidden">{t('ใบเสร็จ (')}{RECEIPT_WIDTH_MM} {t('มม.)')}</p>
-        {/* กว้าง 57 มม. พื้นที่พิมพ์ 48 มม. (ขอบซ้าย-ขวา 4.5 มม.) — ขนาดเท่ากันทั้งบนจอและตอนพิมพ์ */}
+        {/* กว้าง 57 มม. ขอบแค่ 1 มม. — เครื่องพิมพ์ความร้อน (เช่น SUNMI) ย่อทั้งหน้าลงพื้นที่พิมพ์ ~48 มม. เองอยู่แล้ว จึงไม่เว้นขอบซ้ำ */}
         <article
           ref={receiptRef}
-          className="mx-auto box-border w-[57mm] bg-white px-[4.5mm] py-[3mm] text-[11px] leading-snug text-black shadow print:mx-0 print:shadow-none"
+          className="mx-auto box-border w-[57mm] bg-white px-[1mm] py-[2mm] text-[13px] leading-snug text-black shadow print:mx-0 print:shadow-none"
         >
           <header className="text-center">
-            <h1 className="text-[14px] font-bold">{shop.shopName}</h1>
+            <h1 className="text-[17px] leading-tight font-bold">{shop.shopName}</h1>
             {shop.shopAddress && <p>{shop.shopAddress}</p>}
             {shop.shopPhone && <p>{t('โทร')} {shop.shopPhone}</p>}
             {shop.taxId && <p>{t('เลขประจำตัวผู้เสียภาษี')} {shop.taxId}</p>}
-            <p className="mt-1.5 font-semibold">{t('ใบเสร็จรับเงิน')}</p>
+            <p className="mt-1.5 text-[14px] font-bold">{t('ใบเสร็จรับเงิน')}</p>
           </header>
 
           <Divider />
@@ -194,8 +202,8 @@ export default function ReceiptPage() {
                   </span>
                   <span className="shrink-0 tabular-nums">{money(i.lineTotal)}</span>
                 </div>
-                {i.options.length > 0 && <div className="pl-3 text-[10px]">({optionText(i.options)})</div>}
-                <div className="pl-3 text-[10px]">@ {money(i.unitPrice + i.optionsPrice)}</div>
+                {i.options.length > 0 && <div className="pl-3 text-[12px]">({optionText(i.options)})</div>}
+                <div className="pl-3 text-[12px]">@ {money(i.unitPrice + i.optionsPrice)}</div>
               </li>
             ))}
           </ul>
@@ -231,9 +239,9 @@ export default function ReceiptPage() {
       {boxes.length > 0 && (
         <section className={`mt-6 print:mt-0 ${hideWhen('labels')}`}>
           <p className="mb-1 text-center text-xs text-slate-500 print:hidden">
-            {t('ฉลากกล่อง')} {boxes.length} {t('ดวง (')}{labelSize.widthMm}x{labelSize.heightMm} {t('มม.)')}
+            {t('ฉลากกล่อง')} {boxes.length} {t('ดวง (')}{sizeMmText(labelSize)} {t('มม.)')}
           </p>
-          <div className="flex flex-col items-center gap-3 print:block">
+          <div ref={labelsRef} className="flex flex-col items-center gap-3 print:block">
             {boxes.map((box) => (
               <BoxLabel key={box.key} box={box} order={order} size={labelSize} />
             ))}
@@ -250,7 +258,7 @@ function Divider() {
 
 function Row({ label, value, bold = false }) {
   return (
-    <div className={`flex justify-between gap-2 ${bold ? 'text-[13px] font-bold' : ''}`}>
+    <div className={`flex justify-between gap-2 ${bold ? 'text-[17px] font-bold' : ''}`}>
       <span>{label}</span>
       <span className="text-right tabular-nums">{value}</span>
     </div>

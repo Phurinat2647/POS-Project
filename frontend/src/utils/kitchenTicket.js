@@ -52,7 +52,7 @@ export function printBoxLabels(orderId) {
   printInFrame(`/orders/${orderId}/labels?print=1`, {
     title: t('สติ๊กเกอร์กล่อง'),
     width: `${size.widthMm}mm`,
-    height: `${size.heightMm}mm`,
+    height: size.heightMm ? `${size.heightMm}mm` : '200mm',
   });
 }
 
