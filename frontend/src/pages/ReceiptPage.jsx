@@ -105,6 +105,8 @@ export default function ReceiptPage() {
 
   const only = ['receipt', 'labels'].includes(params.get('only')) ? params.get('only') : null;
   const embedded = window.self !== window.top;
+  // จุดส่งมอบพิมพ์ด้วย ?doc=handover — หัวเอกสารเป็น "ใบส่งมอบสินค้า" (เนื้อหาเหมือนใบเสร็จ)
+  const docTitle = params.get('doc') === 'handover' ? t('ใบส่งมอบสินค้า') : t('ใบเสร็จรับเงิน');
 
   useEffect(() => {
     if (data && params.get('print') === '1' && !printed.current) {
@@ -183,7 +185,7 @@ export default function ReceiptPage() {
             {shop.shopAddress && <p>{shop.shopAddress}</p>}
             {shop.shopPhone && <p>{t('โทร')} {shop.shopPhone}</p>}
             {shop.taxId && <p>{t('เลขประจำตัวผู้เสียภาษี')} {shop.taxId}</p>}
-            <p className="mt-1.5 text-[14px] font-bold">{t('ใบเสร็จรับเงิน')}</p>
+            <p className="mt-1.5 text-[14px] font-bold">{docTitle}</p>
           </header>
 
           <Divider />

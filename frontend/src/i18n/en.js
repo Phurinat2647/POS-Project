@@ -666,8 +666,9 @@ const en = {
   'ตรวจกล่องยังไม่ครบ': 'Not all boxes checked',
   'ตรวจแล้ว {0}/{1} กล่อง — ส่งมอบเลยหรือไม่?': 'Checked {0}/{1} boxes — hand over anyway?',
   'เช็คบิล & ส่งมอบ': 'Check bill & handover',
-  'สแกนบาร์โค้ดบนสติ๊กเกอร์กล่อง ตรวจให้ครบทุกกล่อง แล้วส่งมอบพร้อมใบเสร็จ':
-    'Scan the barcode on each box sticker, check every box, then hand over with the receipt',
+  'สแกนบาร์โค้ดบนสติ๊กเกอร์กล่อง ตรวจให้ครบทุกกล่อง แล้วส่งมอบพร้อมใบส่งมอบสินค้า':
+    'Scan the barcode on each box sticker, check every box, then hand over with the delivery note',
+  'ใบส่งมอบสินค้า': 'Delivery Note',
   'สแกนบาร์โค้ด หรือพิมพ์เลขคิว (เช่น 12) แล้วกด Enter': 'Scan a barcode or type the queue no. (e.g. 12) and press Enter',
   'บาร์โค้ด': 'Barcode',
   'ค้นหา': 'Search',
@@ -694,7 +695,7 @@ const en = {
   'ขนาดสติ๊กเกอร์กล่องของเครื่องนี้ — ใช้ทั้งการพิมพ์เองและพิมพ์อัตโนมัติ': 'Box sticker size for this device — used for manual and auto printing',
   'พิมพ์ 2 ครั้ง: ใบเสร็จ แล้วตามด้วยฉลากกล่อง — ใช้เครื่องพิมพ์ใบเสร็จเครื่องเดียวกันได้': 'Prints twice: the receipt, then the box labels — both on the same receipt printer',
   'รายละเอียดรายการ': 'Item details',
-  'พิมพ์ใบเสร็จเมื่อส่งมอบ': 'Print receipt on handover',
+  'พิมพ์ใบส่งมอบสินค้าเมื่อส่งมอบ': 'Print delivery note on handover',
   'เปิดกล้องไม่ได้ — ตรวจสอบสิทธิ์การใช้กล้องของเบราว์เซอร์': 'Cannot open the camera — check the browser camera permission',
   'เล็งกล้องไปที่บาร์โค้ดบนสติ๊กเกอร์ — สแกนต่อได้หลายกล่อง': 'Point the camera at the sticker barcode — you can scan several boxes',
   'ปิดกล้อง': 'Close camera',
