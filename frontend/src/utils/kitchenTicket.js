@@ -56,8 +56,14 @@ export function printBoxLabels(orderId) {
   });
 }
 
-export function printReceiptOnly(orderId) {
-  printInFrame(`/orders/${orderId}/receipt?print=1&only=receipt`, { title: t('ใบเสร็จ'), width: '57mm', height: '200mm' });
+/** ใบเสร็จอย่างเดียว — handover: true พิมพ์หัวเป็น "ใบส่งมอบสินค้า" (ใช้ที่จุดส่งมอบ) */
+export function printReceiptOnly(orderId, { handover = false } = {}) {
+  const doc = handover ? '&doc=handover' : '';
+  printInFrame(`/orders/${orderId}/receipt?print=1&only=receipt${doc}`, {
+    title: handover ? t('ใบส่งมอบสินค้า') : t('ใบเสร็จ'),
+    width: '57mm',
+    height: '200mm',
+  });
 }
 
 function readFlag(key, fallback) {

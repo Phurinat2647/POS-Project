@@ -45,7 +45,7 @@ const placeText = (o) => (o.orderType === 'dine_in' && o.tableNo ? t('โต๊�
 
 /**
  * จุดเช็คบิล & ส่งมอบ: สแกนบาร์โค้ดสติ๊กเกอร์กล่อง -> ตรวจว่าครบทุกกล่อง/ชำระแล้ว/ครัวทำเสร็จ
- * -> กดส่งมอบ (status = delivered) และพิมพ์ใบเสร็จให้ลูกค้า
+ * -> กดส่งมอบ (status = delivered) และพิมพ์ใบส่งมอบสินค้าให้ลูกค้า
  * รองรับเครื่องสแกนแบบคีย์บอร์ด (พิมพ์รหัสแล้วกด Enter), พิมพ์เลขเอง และกล้อง (ถ้ารองรับ)
  */
 export default function HandoverPage() {
@@ -171,7 +171,7 @@ export default function HandoverPage() {
     setDelivering(true);
     try {
       const res = await updateOrderStatus(order.id, 'delivered');
-      if (printReceipt) printReceiptOnly(order.id);
+      if (printReceipt) printReceiptOnly(order.id, { handover: true });
       toastSuccess(res.message);
       setCurrent(null);
       setScanned(new Set());
@@ -188,7 +188,7 @@ export default function HandoverPage() {
     <div className="mx-auto max-w-6xl">
       <PageHeader
         title={t('เช็คบิล & ส่งมอบ')}
-        description={t('สแกนบาร์โค้ดบนสติ๊กเกอร์กล่อง ตรวจให้ครบทุกกล่อง แล้วส่งมอบพร้อมใบเสร็จ')}
+        description={t('สแกนบาร์โค้ดบนสติ๊กเกอร์กล่อง ตรวจให้ครบทุกกล่อง แล้วส่งมอบพร้อมใบส่งมอบสินค้า')}
       />
 
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
@@ -415,7 +415,7 @@ function CurrentOrder({ order, boxes, scanned, delivering, printReceipt, onToggl
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3">
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <input type="checkbox" checked={printReceipt} onChange={(e) => onTogglePrint(e.target.checked)} />
-            {t('พิมพ์ใบเสร็จเมื่อส่งมอบ')}
+            {t('พิมพ์ใบส่งมอบสินค้าเมื่อส่งมอบ')}
           </label>
           <button className="btn-primary px-6 py-3 text-base" disabled={!canDeliver} onClick={onDeliver}>
             {delivering ? <Loader2 size={18} className="animate-spin" /> : <PackageCheck size={18} />} {t('ส่งมอบ')}
