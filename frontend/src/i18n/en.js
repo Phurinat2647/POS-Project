@@ -105,6 +105,8 @@ const en = {
   'กรุณากรอกชื่อผู้ใช้และรหัสผ่าน': 'Please enter username and password',
   'เข้าสู่ระบบไม่สำเร็จ': 'Sign-in failed',
   'เข้าสู่ระบบเพื่อใช้งาน': 'Sign in to continue',
+  'ระบบจัดการร้านอาหารตามสั่ง': 'Made-to-order restaurant management',
+  'รับออเดอร์ ส่งเข้าครัว ชำระเงิน และดูยอดขาย ครบในที่เดียว': 'Take orders, send them to the kitchen, get paid and see your sales — all in one place',
   'ชื่อผู้ใช้': 'Username',
   'รหัสผ่าน': 'Password',
   'ซ่อนรหัสผ่าน': 'Hide password',
