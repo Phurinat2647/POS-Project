@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import FullPageLoader from '../components/FullPageLoader';
 import { t } from '../i18n';
 import LanguageSwitcher from '../components/LanguageSwitcher';
+import loginBg from '../assets/login-bg.jpg';
 
 export default function LoginPage() {
   const { user, status, sessionMessage, login } = useAuth();
@@ -42,8 +43,19 @@ export default function LoginPage() {
   const message = error || sessionMessage;
 
   return (
-    <div className="flex min-h-full items-center justify-center bg-gradient-to-br from-primary-50 to-surface p-4">
-      <div className="card relative w-full max-w-sm p-6 sm:p-8">
+    <div className="relative flex min-h-full items-center justify-center overflow-hidden bg-primary-900 p-4">
+      {/* พื้นหลัง: ภาพรวมรูปอาหารจากเมนูตั้งต้น + ชั้นสีเขียวเข้มให้กล่องล็อกอินอ่านง่าย */}
+      <img src={loginBg} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" />
+      <div className="absolute inset-0 bg-gradient-to-br from-primary-900/90 via-primary-900/65 to-black/75" />
+
+      {/* ข้อความแนะนำอยู่เหนือกล่องล็อกอิน จัดกึ่งกลางจอ (ซ่อนบนจอเล็กเพื่อให้ฟอร์มอยู่ในจอเดียว) */}
+      <div className="relative z-10 flex w-full flex-col items-center gap-6">
+        <div className="hidden max-w-xl text-center text-white sm:block">
+          <h2 className="text-3xl leading-tight font-bold lg:text-4xl">{t('ระบบจัดการร้านอาหารตามสั่ง')}</h2>
+          <p className="mt-2 text-white/85 lg:text-lg">{t('รับออเดอร์ ส่งเข้าครัว ชำระเงิน และดูยอดขาย ครบในที่เดียว')}</p>
+        </div>
+
+      <div className="card relative w-full max-w-sm p-6 shadow-2xl sm:p-8">
         <LanguageSwitcher className="absolute right-4 top-4" />
         <div className="mb-6 flex flex-col items-center text-center">
           <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-800 text-white">
@@ -102,6 +114,7 @@ export default function LoginPage() {
             {submitting ? t('กำลังเข้าสู่ระบบ...') : t('เข้าสู่ระบบ')}
           </button>
         </form>
+      </div>
       </div>
     </div>
   );
