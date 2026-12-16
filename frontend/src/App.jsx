@@ -20,6 +20,7 @@ import KitchenTicketPage from './pages/KitchenTicketPage';
 import BoxLabelsPage from './pages/BoxLabelsPage';
 import HandoverPage from './pages/HandoverPage';
 import UsersPage from './pages/UsersPage';
+import BranchesPage from './pages/BranchesPage';
 import FullPageLoader from './components/FullPageLoader';
 import { ROLES } from './utils/roles';
 
@@ -95,6 +96,7 @@ export default function App() {
                 <Route path="system-status" element={<SystemStatusPage />} />
                 <Route path="settings" element={<SettingsPage />} />
                 <Route path="users" element={<UsersPage />} />
+                <Route path="branches" element={<BranchesPage />} />
                 <Route
                   path="reports"
                   element={

@@ -1,0 +1,107 @@
+const { pool, withTransaction } = require('../config/database');
+const ApiError = require('../utils/ApiError');
+
+/**
+ * สาขา (Phase 9) — เมนู/ราคาใช้ร่วมกันทุกสาขา, พนักงาน (cashier/kitchen) ประจำ 1 สาขา, admin เห็นทุกสาขา
+ * - ต้องเหลือสาขาที่เปิดใช้งานอย่างน้อย 1 สาขา (ล็อกแถวสาขาด้วย FOR UPDATE)
+ * - ปิดใช้งาน/ลบสาขาที่ยังมีพนักงานประจำอยู่ไม่ได้ — ย้ายพนักงานไปสาขาอื่นก่อน
+ */
+
+const toBranch = (r) => ({
+  id: r.id,
+  name: r.name,
+  address: r.address,
+  phone: r.phone,
+  isActive: !!r.is_active,
+  userCount: Number(r.user_count || 0),
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+const SELECT = `
+  SELECT b.*,
+         (SELECT COUNT(*) FROM users u WHERE u.branch_id = b.id AND u.is_active = 1) AS user_count
+    FROM branches b`;
+
+async function list({ includeInactive = false } = {}) {
+  const [rows] = await pool.query(`${SELECT} WHERE (? = 1 OR b.is_active = 1) ORDER BY b.id`, [includeInactive ? 1 : 0]);
+  return rows.map(toBranch);
+}
+
+async function getById(id, conn = pool) {
+  const [rows] = await conn.query(`${SELECT} WHERE b.id = ?`, [id]);
+  if (!rows[0]) throw ApiError.notFound('ไม่พบสาขา');
+  return toBranch(rows[0]);
+}
+
+/** id ของสาขาที่เปิดใช้งาน หรือ null ถ้าไม่พบ/ปิดอยู่ */
+async function findActiveId(id, conn = pool) {
+  const [[row]] = await conn.query('SELECT id FROM branches WHERE id = ? AND is_active = 1', [id]);
+  return row ? row.id : null;
+}
+
+async function assertNameAvailable(conn, name, exceptId = 0) {
+  const [[dup]] = await conn.query('SELECT id FROM branches WHERE name = ? AND id <> ?', [name, exceptId]);
+  if (dup) throw ApiError.conflict('มีสาขาชื่อนี้อยู่แล้ว');
+}
+
+/** หลังปิด/ลบสาขานี้แล้วต้องยังเหลือสาขาที่เปิดใช้งาน (เรียกใน transaction) */
+async function assertKeepsAnActiveBranch(conn, id) {
+  const [active] = await conn.query('SELECT id FROM branches WHERE is_active = 1 FOR UPDATE');
+  if (active.every((b) => b.id === id)) throw ApiError.conflict('ต้องมีสาขาที่เปิดใช้งานอย่างน้อย 1 สาขา');
+}
+
+async function assertNoStaff(conn, id, { activeOnly }) {
+  const [[{ n }]] = await conn.query(
+    `SELECT COUNT(*) AS n FROM users WHERE branch_id = ? ${activeOnly ? 'AND is_active = 1' : ''}`,
+    [id]
+  );
+  if (Number(n) > 0) {
+    throw ApiError.conflict(`ยังมีพนักงานประจำสาขานี้ ${n} คน — ย้ายพนักงานไปสาขาอื่นก่อน`);
+  }
+}
+
+/** data: { name, address, phone } */
+async function create(data) {
+  return withTransaction(async (conn) => {
+    await assertNameAvailable(conn, data.name);
+    const [r] = await conn.query('INSERT INTO branches (name, address, phone) VALUES (?, ?, ?)', [
+      data.name,
+      data.address,
+      data.phone,
+    ]);
+    return getById(r.insertId, conn);
+  });
+}
+
+/** data: { name, address, phone, isActive } */
+async function update(id, data) {
+  return withTransaction(async (conn) => {
+    const current = await getById(id, conn);
+    await assertNameAvailable(conn, data.name, id);
+    if (current.isActive && !data.isActive) {
+      await assertKeepsAnActiveBranch(conn, id);
+      await assertNoStaff(conn, id, { activeOnly: true });
+    }
+    await conn.query('UPDATE branches SET name = ?, address = ?, phone = ?, is_active = ? WHERE id = ?', [
+      data.name,
+      data.address,
+      data.phone,
+      data.isActive ? 1 : 0,
+      id,
+    ]);
+    return getById(id, conn);
+  });
+}
+
+/** ลบได้เฉพาะสาขาที่ไม่มีพนักงาน (รวมที่ปิดใช้งาน) — ถ้าต้องการเก็บประวัติให้ปิดใช้งานแทน */
+async function remove(id) {
+  return withTransaction(async (conn) => {
+    const current = await getById(id, conn);
+    if (current.isActive) await assertKeepsAnActiveBranch(conn, id);
+    await assertNoStaff(conn, id, { activeOnly: false });
+    await conn.query('DELETE FROM branches WHERE id = ?', [id]);
+  });
+}
+
+module.exports = { list, getById, findActiveId, create, update, remove };

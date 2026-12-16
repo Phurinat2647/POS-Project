@@ -22,6 +22,27 @@ export function setToken(token) {
   }
 }
 
+/** สาขาที่ admin เลือกทำงาน (Phase 9) — เก็บต่อเครื่อง, ส่งใน header X-Branch-Id; ว่าง = ทุกสาขา */
+export const BRANCH_KEY = 'food_pos_branch';
+
+export function getSelectedBranchId() {
+  try {
+    const id = Number(localStorage.getItem(BRANCH_KEY));
+    return Number.isInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setSelectedBranchId(id) {
+  try {
+    if (id) localStorage.setItem(BRANCH_KEY, String(id));
+    else localStorage.removeItem(BRANCH_KEY);
+  } catch {
+    /* storage ไม่พร้อมใช้งาน */
+  }
+}
+
 /**
  * Axios instance กลางสำหรับเรียก REST API
  * - แนบ JWT token อัตโนมัติ
@@ -36,6 +57,9 @@ const api = axios.create({
 api.interceptors.request.use((config) => {
   const token = getToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  // backend ใช้ค่านี้เฉพาะ admin (พนักงานถูกล็อกกับสาขาที่ประจำ)
+  const branchId = getSelectedBranchId();
+  if (branchId) config.headers['X-Branch-Id'] = String(branchId);
   return config;
 });
 

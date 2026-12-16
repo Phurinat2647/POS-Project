@@ -26,6 +26,7 @@ DROP TABLE IF EXISTS `menu_options`;
 DROP TABLE IF EXISTS `menus`;
 DROP TABLE IF EXISTS `categories`;
 DROP TABLE IF EXISTS `users`;
+DROP TABLE IF EXISTS `branches`;
 DROP TABLE IF EXISTS `roles`;
 DROP TABLE IF EXISTS `settings`;
 
@@ -44,11 +45,27 @@ CREATE TABLE `roles` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
+-- branches : สาขาของร้าน (Phase 9) — เมนู/ราคาใช้ร่วมกันทุกสาขา
+-- ---------------------------------------------------------------------
+CREATE TABLE `branches` (
+  `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `name`       VARCHAR(100) NOT NULL,
+  `address`    VARCHAR(255) NULL,
+  `phone`      VARCHAR(20)  NULL,
+  `is_active`  TINYINT(1)   NOT NULL DEFAULT 1,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_branches_name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
 -- users : พนักงาน / ผู้ใช้งานระบบ
 -- ---------------------------------------------------------------------
 CREATE TABLE `users` (
   `id`            INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `role_id`       TINYINT UNSIGNED NOT NULL,
+  `branch_id`     INT UNSIGNED NULL COMMENT 'สาขาที่ประจำ (cashier/kitchen) — NULL = admin เห็นทุกสาขา',
   `username`      VARCHAR(50)  NOT NULL,
   `password_hash` VARCHAR(255) NOT NULL COMMENT 'bcrypt hash - ห้ามเก็บรหัสผ่านจริง',
   `full_name`     VARCHAR(150) NOT NULL,
@@ -60,7 +77,10 @@ CREATE TABLE `users` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_users_username` (`username`),
   KEY `idx_users_role` (`role_id`),
+  KEY `idx_users_branch` (`branch_id`),
   CONSTRAINT `fk_users_role` FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`)
+    ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT `fk_users_branch` FOREIGN KEY (`branch_id`) REFERENCES `branches` (`id`)
     ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

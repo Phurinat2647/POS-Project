@@ -33,7 +33,7 @@ const ACCOUNTS = {
 
 /**
  * เริ่มเซิร์ฟเวอร์ทดสอบ คืนค่า { baseUrl, request, login, tokens, pool, close }
- * request(method, path, { token, body }) -> { status, body }
+ * request(method, path, { token, body, headers }) -> { status, body }
  */
 async function startServer() {
   resetDatabase();
@@ -47,8 +47,8 @@ async function startServer() {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
-  async function request(method, urlPath, { token, body } = {}) {
-    const headers = {};
+  async function request(method, urlPath, { token, body, headers: extra } = {}) {
+    const headers = { ...extra };
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const res = await fetch(`${baseUrl}/api${urlPath}`, {

@@ -36,7 +36,7 @@ describe('จัดการผู้ใช้', () => {
   });
 
   test('ตรวจข้อมูลตอนเพิ่มผู้ใช้', async () => {
-    const base = { username: 'somsri', password: 'password123', fullName: 'สมศรี ใจดี', role: 'cashier' };
+    const base = { username: 'somsri', password: 'password123', fullName: 'สมศรี ใจดี', role: 'cashier', branchId: 1 };
     const cases = [
       { ...base, username: 'ab' },
       { ...base, username: 'สมศรี' },
@@ -61,6 +61,7 @@ describe('จัดการผู้ใช้', () => {
       fullName: 'สมศรี ใจดี',
       phone: '0812345678',
       role: 'cashier',
+      branchId: 1,
     });
     assert.equal(res.status, 201, JSON.stringify(res.body));
     assert.equal(res.body.data.username, 'somsri'); // เก็บเป็นตัวพิมพ์เล็ก
@@ -77,7 +78,7 @@ describe('จัดการผู้ใช้', () => {
     const userToken = login.body.data.token;
     assert.equal((await ctx.request('GET', '/pos/catalog', { token: userToken })).status, 200);
 
-    const upd = await asAdmin('PUT', `/users/${userId}`, { fullName: 'สมศรี ใจดี', role: 'kitchen', isActive: true });
+    const upd = await asAdmin('PUT', `/users/${userId}`, { fullName: 'สมศรี ใจดี', role: 'kitchen', branchId: 1, isActive: true });
     assert.equal(upd.status, 200);
     assert.equal((await ctx.request('GET', '/pos/catalog', { token: userToken })).status, 403);
     assert.equal((await ctx.request('GET', '/orders/kitchen', { token: userToken })).status, 200);
@@ -95,7 +96,7 @@ describe('จัดการผู้ใช้', () => {
   test('ปิดใช้งาน: token เดิมใช้ไม่ได้ทันที และล็อกอินไม่ได้', async () => {
     const login = await ctx.request('POST', '/auth/login', { body: { username: 'somsri', password: 'newsecret99' } });
     const userToken = login.body.data.token;
-    const upd = await asAdmin('PUT', `/users/${userId}`, { fullName: 'สมศรี ใจดี', role: 'kitchen', isActive: false });
+    const upd = await asAdmin('PUT', `/users/${userId}`, { fullName: 'สมศรี ใจดี', role: 'kitchen', branchId: 1, isActive: false });
     assert.equal(upd.status, 200);
     assert.equal(upd.body.data.isActive, false);
     assert.equal((await ctx.request('GET', '/auth/me', { token: userToken })).status, 401);
@@ -117,6 +118,7 @@ describe('จัดการผู้ใช้', () => {
       password: 'password123',
       fullName: 'แคชเชียร์ชั่วคราว',
       role: 'cashier',
+      branchId: 1,
     });
     const login = await ctx.request('POST', '/auth/login', { body: { username: 'temp.cashier', password: 'password123' } });
     const order = await ctx.request('POST', '/orders', {
@@ -163,6 +165,7 @@ describe('จัดการผู้ใช้', () => {
     const demote = await asAdmin('PUT', `/users/${second.body.data.id}`, {
       fullName: 'ผู้ดูแลคนที่ 2',
       role: 'cashier',
+      branchId: 1,
       isActive: true,
     });
     assert.equal(demote.status, 200);

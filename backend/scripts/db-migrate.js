@@ -236,6 +236,46 @@ const MIGRATIONS = [
       }
     },
   },
+  {
+    name: 'Phase 9.1 หลายสาขา: ตาราง branches + users.branch_id (ข้อมูลเดิมเป็นของ "สาขาหลัก")',
+    async run() {
+      await pool.query(
+        `CREATE TABLE IF NOT EXISTS \`branches\` (
+           \`id\`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+           \`name\`       VARCHAR(100) NOT NULL,
+           \`address\`    VARCHAR(255) NULL,
+           \`phone\`      VARCHAR(20)  NULL,
+           \`is_active\`  TINYINT(1)   NOT NULL DEFAULT 1,
+           \`created_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+           \`updated_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+           PRIMARY KEY (\`id\`),
+           UNIQUE KEY \`uq_branches_name\` (\`name\`)
+         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+      );
+      const [[{ n }]] = await pool.query('SELECT COUNT(*) AS n FROM branches');
+      if (Number(n) === 0) {
+        await pool.query("INSERT INTO branches (name) VALUES ('สาขาหลัก')");
+        console.log('  + สร้างสาขา "สาขาหลัก"');
+      }
+      if (!(await columnExists('users', 'branch_id'))) {
+        await pool.query(
+          `ALTER TABLE \`users\` ADD COLUMN \`branch_id\` INT UNSIGNED NULL
+             COMMENT 'สาขาที่ประจำ (cashier/kitchen) — NULL = admin เห็นทุกสาขา' AFTER \`role_id\`,
+           ADD KEY \`idx_users_branch\` (\`branch_id\`),
+           ADD CONSTRAINT \`fk_users_branch\` FOREIGN KEY (\`branch_id\`) REFERENCES \`branches\` (\`id\`)
+             ON UPDATE CASCADE ON DELETE RESTRICT`
+        );
+        console.log('  + เพิ่ม users.branch_id');
+      }
+      // พนักงานที่ยังไม่มีสาขา (cashier/kitchen) -> สาขาแรก; admin ไม่ผูกสาขา (เห็นทุกสาขา)
+      const [r] = await pool.query(
+        `UPDATE users u JOIN roles ro ON ro.id = u.role_id
+            SET u.branch_id = (SELECT MIN(id) FROM branches)
+          WHERE u.branch_id IS NULL AND ro.name <> 'admin'`
+      );
+      if (r.affectedRows) console.log(`  + ผูกพนักงาน ${r.affectedRows} คนกับสาขาแรก`);
+    },
+  },
 ];
 
 (async () => {

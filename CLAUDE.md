@@ -24,6 +24,11 @@ Food POS Management System — ระบบ POS ร้านอาหารต�
 | 6 | จัดการผู้ใช้, สูตรอาหาร + ตัดสต็อกอัตโนมัติ, รายงาน PDF | ✅ เสร็จ |
 | 7 | Security, Backup อัตโนมัติ, Deploy | 🚧 Deploy เดโม (Render + Aiven) เสร็จ — เหลือ Security, Backup |
 | 8 | UAT, คู่มือผู้ใช้/ติดตั้ง/API, สไลด์พรีเซนต์ | ⏳ |
+| 9 | หลายสาขา (3 สาขา): 9.1 สาขา+ผูกพนักงาน → 9.2 ออเดอร์/Real-time แยกสาขา → 9.3 สต็อกแยกสาขา → 9.4 ตั้งค่า/เอกสารต่อสาขา → 9.5 รายงานตามสาขา → 9.6 ทดสอบ+deploy | 🚧 9.1 เสร็จ — ถัดไป 9.2 |
+| 10 | Delivery (ไม่เชื่อมแอปภายนอก) — รอคุยรายละเอียดกับผู้ใช้หลัง Phase 9 | ⏳ |
+
+ลำดับที่ตกลงกัน: Phase 9 → 10 แล้วค่อยกลับไปทำ Security/Backup (7) และ UAT (8)
+ข้อตกลง Phase 9 จากผู้ใช้: **admin (ผู้จัดการ/เจ้าของ) เห็นทุกสาขา**, cashier/kitchen ประจำ 1 สาขา; **เมนูและราคาใช้ร่วมกันทุกสาขา**; **สต็อกวัตถุดิบแยกสาขา** (ยังไม่มีการโอนวัตถุดิบระหว่างสาขา)
 
 เมื่อจบแต่ละ Phase ให้อัปเดตตารางนี้และตาราง "ความคืบหน้า" ใน `README.md`
 ห้ามบอกว่าฟีเจอร์ใช้งานได้ถ้ายังไม่ได้เชื่อมต่อ API/DB จริงและทดสอบแล้ว
@@ -123,6 +128,10 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
     ส่ง `{ ingredientId, quantity (หน่วยที่เลือก), displayUnit }` แล้ว `recipe.service.convertUnit` แปลงเป็นหน่วยหลัก (ละเอียดเกิน 0.001 หน่วยหลัก → 400); ตาราง `backend/src/utils/units.js` ต้องตรงกับ `frontend/src/utils/units.js`;
     แก้ที่ `GET/PUT /menu-options/:id/recipe` (admin, `recipe.service.get/setOptionRecipe`) — หน้า `/menu-options` ปุ่มหมวกเชฟ (`RecipeModal option=`);
     เมนูหมดอัตโนมัติยังคิดจากสูตรเมนูอย่างเดียว; ค่าตั้งต้นใน `OPTION_RECIPES` ของ `database/recipes.js` (จับคู่ด้วยชื่อตัวเลือก)
+- **สาขา (Phase 9.1)** `branch.service.js` — `users.branch_id`: cashier/kitchen ต้องประจำ 1 สาขาที่เปิดใช้งาน, admin = NULL (เห็นทุกสาขา);
+  ปิด/ลบสาขาที่ยังมีพนักงานไม่ได้ (409), ต้องเหลือสาขาที่เปิด ≥ 1; `authenticate` ตั้ง `req.branchId` = สาขาที่ทำงาน
+  (พนักงาน = สาขาตัวเอง, admin = header `X-Branch-Id` ที่เลือกจาก `components/BranchSwitcher.jsx` ที่ Topbar — เก็บ `localStorage['food_pos_branch']` ผ่าน `getSelectedBranchId` ใน `api.js`; ไม่ส่ง/ไม่พบ = null = ทุกสาขา);
+  `GET /auth/me` คืน `currentBranchId`; ขั้นต่อไป (9.2+) ให้ใช้ `req.branchId` กรอง/บันทึกข้อมูลแยกสาขา
 - **ผู้ใช้** (`user.service.js`, admin เท่านั้น) — ห้ามแก้ role/ปิด/ลบ/รีเซ็ตรหัส ของตัวเอง, ต้องเหลือ admin ที่ active ≥ 1 (ล็อก FOR UPDATE),
   username เก็บตัวพิมพ์เล็ก a-z0-9._- ; `authenticate` โหลดผู้ใช้จาก DB ทุก request จึงปิดใช้งาน/เปลี่ยน role มีผลทันที
 - **รายงาน/Dashboard** นับเฉพาะ `payment_status='paid'` ตาม `paid_at`
@@ -134,7 +143,7 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
 ## ฐานข้อมูล
 
 - ฐานข้อมูลเดียว `food_pos`, `utf8mb4_unicode_ci`, InnoDB, timezone `+07:00` (ตั้งทั้ง pool และ session)
-- 15 ตาราง: roles, users, categories, menus, menu_options, order_sequences, orders, order_items, order_item_options, payments, ingredients, inventory_transactions, menu_ingredients, option_ingredients, settings
+- 16 ตาราง: roles, branches, users, categories, menus, menu_options, order_sequences, orders, order_items, order_item_options, payments, ingredients, inventory_transactions, menu_ingredients, option_ingredients, settings
 - `menu_options` ผูกได้ 3 ระดับ: `menu_id` (เมนูเดียว) / `category_id` (ทั้งหมวด) / ทั้งคู่ NULL (ทุกเมนู) — ห้ามกำหนดทั้งสองค่าพร้อมกัน (ตรวจที่ API ด้วย `scope` — ไม่มี CHECK เพราะ MySQL 8 ห้าม CHECK บนคอลัมน์ FK ที่มี CASCADE)
   `option_type`: `size` เลือกได้ 1 อย่าง (มี `is_default`), `topping` เลือกได้หลายอย่าง
 - สถานะ: `orders.status` = pending/preparing/completed/delivered/cancelled, `orders.payment_status` = unpaid/paid, `menus.status` = available/sold_out
@@ -169,7 +178,7 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
   `/handover` (admin/cashier — สแกนบาร์โค้ดด้วยเครื่องสแกนแบบคีย์บอร์ด/พิมพ์เลขคิว/กล้อง `BarcodeDetector` (ต้อง HTTPS), แปลงอักษรแป้นไทยเป็นตัวเลขใน `normalizeScan`, ไม่มีเครื่องสแกนแตะกล่องเพื่อติ๊กเอง/ปุ่มติ๊กครบทุกกล่อง, ส่งมอบแล้วพิมพ์ "ใบส่งมอบสินค้า" `?only=receipt&doc=handover` (เนื้อหาเหมือนใบเสร็จ เปลี่ยนแค่หัวเอกสาร)),
   งานพิมพ์ iframe ทั้งหมดเข้าคิวทีละงานใน `utils/printFrame.js`,
   `/menus` (ทุก role; แก้ไขได้เฉพาะ admin; การ์ดแสดงต้นทุน/กำไรต่อจานเฉพาะ admin — `GET /menus` แนบ `costing` = สูตร × ต้นทุนวัตถุดิบ + `menus.extra_cost` ที่พิมพ์เองบนการ์ด (`PATCH /menus/:id/extra-cost`); สูตรวัตถุดิบ `components/RecipeModal.jsx` — admin แก้ (พิมพ์ชื่อเองได้ ชื่อใหม่ส่ง `{ name, unit }` ให้ `recipe.service` สร้างวัตถุดิบใน transaction เดียว), kitchen ดู), `/categories`, `/menu-options`,
-  `/users` (admin), `/reports/print?from&to` (admin — นอก MainLayout, A4 สำหรับ "บันทึกเป็น PDF", lazy), `/system-status` (admin), `/change-password`, `/forbidden`
+  `/users` (admin), `/branches` (admin — จัดการสาขา), `/reports/print?from&to` (admin — นอก MainLayout, A4 สำหรับ "บันทึกเป็น PDF", lazy), `/system-status` (admin), `/change-password`, `/forbidden`
 - ตะกร้า POS จำไว้ใน `sessionStorage` (`utils/posCart.js`, ผูก userId) — เปลี่ยนหน้า/refresh ยังอยู่, ปิดแท็บหาย, `logout`/401 ใน AuthContext เรียก `clearPosCart()`; โหลด catalog แล้วอัปเดตชื่อ/ราคาในตะกร้าด้วย `buildLine`
 - ชำระเงิน: `components/PaymentModal.jsx` (ใช้ทั้งใน PosPage และ OrdersPage), QR จาก `utils/promptpay.js` + package `qrcode`, CSV จาก `utils/csv.js`
 - Real-time: `contexts/SocketContext.jsx` — `SocketProvider` ครอบใน `MainLayout` (ตัดการเชื่อมต่อเมื่อ logout),
