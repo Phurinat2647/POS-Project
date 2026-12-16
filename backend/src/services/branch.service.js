@@ -100,6 +100,8 @@ async function remove(id) {
     const current = await getById(id, conn);
     if (current.isActive) await assertKeepsAnActiveBranch(conn, id);
     await assertNoStaff(conn, id, { activeOnly: false });
+    const [[{ n }]] = await conn.query('SELECT COUNT(*) AS n FROM orders WHERE branch_id = ?', [id]);
+    if (Number(n) > 0) throw ApiError.conflict('สาขานี้มีประวัติออเดอร์แล้ว ลบไม่ได้ — ให้ปิดใช้งานแทน');
     await conn.query('DELETE FROM branches WHERE id = ?', [id]);
   });
 }

@@ -1,12 +1,13 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { getToken } from '../services/api';
+import { getSelectedBranchId, getToken } from '../services/api';
 
 const SocketContext = createContext({ socket: null, connected: false });
 
 /**
  * เชื่อมต่อ Socket.IO ขณะผู้ใช้เข้าสู่ระบบ (ครอบไว้ใน MainLayout — ออกจากระบบแล้วตัดการเชื่อมต่ออัตโนมัติ)
- * ส่ง JWT ทุกครั้งที่เชื่อมต่อ/เชื่อมต่อใหม่ — Backend จัดให้อยู่ในห้อง role:<role>
+ * ส่ง JWT ทุกครั้งที่เชื่อมต่อ/เชื่อมต่อใหม่ — Backend จัดให้อยู่ในห้อง role:<role> และห้องสาขา
+ * (event ออเดอร์ส่งเฉพาะสาขาของออเดอร์ + admin โหมดทุกสาขา; เปลี่ยนสาขาที่ Topbar = โหลดหน้าใหม่ = เชื่อมต่อใหม่)
  *
  * Event จาก Backend: order:created, order:updated, menu:updated (payload: { order } / { menu })
  */
@@ -16,7 +17,8 @@ export function SocketProvider({ children }) {
 
   useEffect(() => {
     const s = io(import.meta.env.VITE_SOCKET_URL || undefined, {
-      auth: (cb) => cb({ token: getToken() }),
+      // branchId = สาขาที่ admin เลือก (Phase 9.2) — Backend ให้เข้าห้อง branch:<id> หรือ branch:all; พนักงานใช้สาขาที่ประจำเสมอ
+      auth: (cb) => cb({ token: getToken(), branchId: getSelectedBranchId() }),
       transports: ['websocket', 'polling'],
     });
     const up = () => setConnected(true);

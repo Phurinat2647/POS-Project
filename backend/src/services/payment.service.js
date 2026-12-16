@@ -30,11 +30,12 @@ function vatSatang(netSatang, rate) {
  * - อัปเดต orders (discount, total, payment_status, paid_at) และเพิ่ม payments ใน transaction เดียว
  * data: { method: 'cash'|'promptpay', receivedAmount (เงินสด), referenceNo, discount }
  */
-async function pay(orderId, data, userId) {
+async function pay(orderId, data, userId, branchId = null) {
+  const scope = orderService.branchClause(branchId, 'orders'); // ออเดอร์สาขาอื่น = ไม่พบ (Phase 9.2)
   return withTransaction(async (conn) => {
     const [[order]] = await conn.query(
-      'SELECT id, status, payment_status, subtotal FROM orders WHERE id = ? FOR UPDATE',
-      [orderId]
+      `SELECT id, status, payment_status, subtotal FROM orders WHERE id = ? AND ${scope.sql} FOR UPDATE`,
+      [orderId, ...scope.params]
     );
     if (!order) throw ApiError.notFound('ไม่พบออเดอร์');
     if (order.status === 'cancelled') throw ApiError.conflict('ออเดอร์ที่ยกเลิกแล้วไม่สามารถชำระเงินได้');
@@ -75,8 +76,8 @@ async function pay(orderId, data, userId) {
 }
 
 /** ข้อมูลใบเสร็จ: ข้อมูลร้าน + ออเดอร์ (snapshot) + การชำระเงิน */
-async function getReceipt(orderId) {
-  const order = await orderService.getById(orderId);
+async function getReceipt(orderId, branchId = null) {
+  const order = await orderService.getById(orderId, undefined, branchId);
   if (order.paymentStatus !== 'paid') throw ApiError.badRequest('ออเดอร์นี้ยังไม่ได้ชำระเงิน');
   const shop = await settingsService.getAll();
   return { shop, order };

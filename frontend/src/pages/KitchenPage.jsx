@@ -6,6 +6,7 @@ import LabelSizePicker from '../components/LabelSizePicker';
 import TicketSizeSelect from '../components/TicketSizeSelect';
 import { loadLabelSize } from '../utils/boxLabels';
 import OrderItems from '../components/OrderItems';
+import OrderBranch from '../components/OrderBranch';
 import { ErrorState, LoadingState } from '../components/States';
 import { useSocketEvent, useSocketReconnect } from '../contexts/SocketContext';
 import { getKitchenQueue, updateOrderStatus } from '../services/order.service';
@@ -201,7 +202,9 @@ export default function KitchenPage() {
             {queue.recentCompleted.map((o) => (
               <div key={o.id} className="card flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
                 <div className="min-w-0">
-                  <div className="font-semibold">#{o.orderNo.split('-')[1]} <OrderPlace order={o} /></div>
+                  <div className="font-semibold">
+                    #{o.orderNo.split('-')[1]} <OrderPlace order={o} /> <OrderBranch order={o} />
+                  </div>
                   <div className="truncate text-xs text-slate-500">
                     {o.items.map((i) => `${i.quantity}× ${localName(i, 'menuName')}`).join(', ')}
                   </div>
@@ -252,6 +255,7 @@ function KitchenCard({ order, now, busy, isNew = false, onAdvance }) {
             #{order.orderNo.split('-')[1]}
             <OrderPlace order={order} />
           </div>
+          <OrderBranch order={order} className="mt-1" />
           <div className="text-xs text-slate-500">
             {order.orderNo} {t('· สั่งเมื่อ')} {formatTime(order.createdAt)}
           </div>

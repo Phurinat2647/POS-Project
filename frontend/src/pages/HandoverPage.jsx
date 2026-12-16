@@ -3,12 +3,13 @@ import { Camera, CircleCheck, Loader2, PackageCheck, RefreshCw, ScanBarcode, Sho
 import Swal from 'sweetalert2';
 import PageHeader from '../components/PageHeader';
 import OrderItems from '../components/OrderItems';
+import OrderBranch from '../components/OrderBranch';
 import PaymentModal from '../components/PaymentModal';
 import { EmptyState, ErrorState, LoadingState } from '../components/States';
 import { useSocketEvent, useSocketReconnect } from '../contexts/SocketContext';
 import { getOrders, lookupOrderByCode, updateOrderStatus } from '../services/order.service';
 import { showError, toastSuccess } from '../utils/alert';
-import { buildBoxLabels, normalizeScan, parseBoxCode } from '../utils/boxLabels';
+import { buildBoxLabels, codeMatchesOrder, normalizeScan, orderCode, parseBoxCode } from '../utils/boxLabels';
 import { formatCurrency, formatDateTime, formatTime } from '../utils/format';
 import { printReceiptOnly } from '../utils/kitchenTicket';
 import { ORDER_STATUS, ORDER_TYPE, PAYMENT_STATUS } from '../utils/labels';
@@ -99,7 +100,7 @@ export default function HandoverPage() {
       return;
     }
     const cur = currentRef.current;
-    if (cur && cur.order.orderNo === parsed.orderNo) {
+    if (cur && codeMatchesOrder(parsed, cur.order)) {
       if (parsed.box) {
         if (parsed.box > cur.boxes) return showError(t('ออเดอร์ {0} มีเพียง {1} กล่อง', [cur.order.orderNo, cur.boxes]));
         setScanned((s) => new Set(s).add(parsed.box));
@@ -126,7 +127,7 @@ export default function HandoverPage() {
     focusInput();
   };
 
-  const selectOrder = (order) => handleCode(order.orderNo).then(focusInput);
+  const selectOrder = (order) => handleCode(orderCode(order)).then(focusInput);
 
   const clear = () => {
     setCurrent(null);
@@ -264,7 +265,8 @@ export default function HandoverPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold">
-                        #{o.orderNo.split('-')[1]} <span className="font-normal text-slate-600">{placeText(o)}</span>
+                        #{o.orderNo.split('-')[1]} <span className="font-normal text-slate-600">{placeText(o)}</span>{' '}
+                        <OrderBranch order={o} />
                       </span>
                       <span className="text-xs text-slate-500">{formatTime(o.completedAt)}</span>
                     </div>
@@ -328,6 +330,7 @@ function CurrentOrder({ order, boxes, scanned, delivering, printReceipt, onToggl
             <span className="inline-flex items-center gap-1 text-base font-normal text-slate-600">
               <PlaceIcon size={16} /> {placeText(order)}
             </span>
+            <OrderBranch order={order} />
           </div>
           <div className="text-xs text-slate-500">
             {order.orderNo} · {t('สั่งเมื่อ')} {formatDateTime(order.createdAt)}

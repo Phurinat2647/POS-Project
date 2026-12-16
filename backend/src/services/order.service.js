@@ -35,6 +35,8 @@ const STATUS_TIME_COLUMN = {
 
 const toOrder = (r) => ({
   id: r.id,
+  branchId: r.branch_id,
+  branchName: r.branch_name ?? null,
   orderNo: r.order_no,
   orderType: r.order_type,
   tableNo: r.table_no,
@@ -86,12 +88,13 @@ const toItem = (r) => ({
 });
 
 const ORDER_SELECT = `
-  SELECT o.*, u.full_name AS cashier_name, du.full_name AS delivered_by_name,
+  SELECT o.*, br.name AS branch_name, u.full_name AS cashier_name, du.full_name AS delivered_by_name,
          (SELECT COALESCE(SUM(oi.quantity), 0) FROM order_items oi WHERE oi.order_id = o.id) AS item_count,
          p.id AS payment_id, p.method AS payment_method, p.amount AS payment_amount,
          p.received_amount AS payment_received, p.change_amount AS payment_change,
          p.reference_no AS payment_reference, pu.full_name AS payment_received_by
     FROM orders o
+    JOIN branches br ON br.id = o.branch_id
     LEFT JOIN users u ON u.id = o.cashier_id
     LEFT JOIN users du ON du.id = o.delivered_by
     LEFT JOIN payments p ON p.order_id = o.id
@@ -132,8 +135,22 @@ async function attachItems(orders, conn = pool) {
 // อ่านข้อมูล
 // ---------------------------------------------------------------------
 
-async function getById(id, conn = pool) {
-  const [rows] = await conn.query(`${ORDER_SELECT} WHERE o.id = ?`, [id]);
+/**
+ * ขอบเขตสาขา (Phase 9.2): branchId = สาขาที่ทำงานอยู่ (req.branchId) — null = ทุกสาขา (admin ที่เลือก "ทุกสาขา")
+ * ออเดอร์ของสาขาอื่นถือว่า "ไม่พบ" (404) เพื่อไม่ให้พนักงานเห็น/แก้ข้ามสาขา
+ */
+const branchClause = (branchId, alias = 'o') =>
+  branchId == null ? { sql: '1 = 1', params: [] } : { sql: `${alias}.branch_id = ?`, params: [branchId] };
+
+/** โยน 400 ถ้ายังไม่ได้เลือกสาขา (admin โหมดทุกสาขา) — ใช้กับงานที่ต้องเกิดในสาขาใดสาขาหนึ่ง เช่น ขาย */
+function requireBranch(branchId) {
+  if (branchId == null) throw ApiError.badRequest('กรุณาเลือกสาขาที่ Topbar ก่อนขาย (ตอนนี้เลือก "ทุกสาขา" อยู่)');
+  return branchId;
+}
+
+async function getById(id, conn = pool, branchId = null) {
+  const scope = branchClause(branchId);
+  const [rows] = await conn.query(`${ORDER_SELECT} WHERE o.id = ? AND ${scope.sql}`, [id, ...scope.params]);
   if (!rows[0]) throw ApiError.notFound('ไม่พบออเดอร์');
   const [order] = await attachItems([toOrder(rows[0])], conn);
   return order;
@@ -143,9 +160,13 @@ async function getById(id, conn = pool) {
  * รายการออเดอร์ (เรียงใหม่สุดก่อน)
  * filters: statuses[], paymentStatus, date (YYYY-MM-DD ตาม created_at), search (เลขออเดอร์/โต๊ะ), page, pageSize
  */
-async function list({ statuses, paymentStatus, date, search, page = 1, pageSize = 20 } = {}) {
+async function list({ branchId = null, statuses, paymentStatus, date, search, page = 1, pageSize = 20 } = {}) {
   const where = [];
   const params = [];
+  if (branchId != null) {
+    where.push('o.branch_id = ?');
+    params.push(branchId);
+  }
   if (statuses?.length) {
     where.push('o.status IN (?)');
     params.push(statuses);
@@ -177,14 +198,16 @@ async function list({ statuses, paymentStatus, date, search, page = 1, pageSize 
 /**
  * คิวครัว: ออเดอร์ที่ยังไม่เสร็จทั้งหมด (เก่าสุดก่อน) + ที่เสร็จล่าสุดของวันนี้
  */
-async function listKitchenQueue({ recentLimit = 12 } = {}) {
+async function listKitchenQueue({ branchId = null, recentLimit = 12 } = {}) {
+  const scope = branchClause(branchId);
   const [active] = await pool.query(
-    `${ORDER_SELECT} WHERE o.status IN ('pending', 'preparing') ORDER BY o.created_at, o.id`
+    `${ORDER_SELECT} WHERE o.status IN ('pending', 'preparing') AND ${scope.sql} ORDER BY o.created_at, o.id`,
+    scope.params
   );
   const [done] = await pool.query(
-    `${ORDER_SELECT} WHERE o.status IN ('completed', 'delivered') AND o.completed_at >= CURDATE()
+    `${ORDER_SELECT} WHERE o.status IN ('completed', 'delivered') AND o.completed_at >= CURDATE() AND ${scope.sql}
       ORDER BY o.completed_at DESC, o.id DESC LIMIT ?`,
-    [recentLimit]
+    [...scope.params, recentLimit]
   );
   const [activeOrders, completedOrders] = await Promise.all([
     attachItems(active.map(toOrder)),
@@ -268,36 +291,45 @@ async function priceItems(conn, items) {
   });
 }
 
-/** เลขออเดอร์รายวัน YYYYMMDD-NNNN (ต้องเรียกภายใน transaction — แถวของวันนั้นถูก lock จนกว่าจะ commit) */
-async function nextOrderNo(conn) {
+/**
+ * เลขออเดอร์รายวันของสาขา YYYYMMDD-NNNN — แต่ละสาขานับ 0001 ของตัวเอง (ไม่ซ้ำภายในสาขา: UNIQUE(branch_id, order_no))
+ * ต้องเรียกภายใน transaction — แถวของสาขา/วันนั้นถูก lock จนกว่าจะ commit
+ */
+async function nextOrderNo(conn, branchId) {
   const [[{ today, ymd }]] = await conn.query(
     "SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today, DATE_FORMAT(CURDATE(), '%Y%m%d') AS ymd"
   );
   await conn.query(
-    `INSERT INTO order_sequences (seq_date, last_no) VALUES (?, 1)
+    `INSERT INTO order_sequences (branch_id, seq_date, last_no) VALUES (?, ?, 1)
      ON DUPLICATE KEY UPDATE last_no = LAST_INSERT_ID(last_no + 1)`,
-    [today]
+    [branchId, today]
   );
-  const [[{ last_no: no }]] = await conn.query('SELECT last_no FROM order_sequences WHERE seq_date = ?', [today]);
+  const [[{ last_no: no }]] = await conn.query(
+    'SELECT last_no FROM order_sequences WHERE branch_id = ? AND seq_date = ?',
+    [branchId, today]
+  );
   return `${ymd}-${String(no).padStart(4, '0')}`;
 }
 
 /**
  * สร้างออเดอร์ใหม่
  * data: { orderType, tableNo, note, items: [{ menuId, optionIds, quantity, note }] }
+ * branchId: สาขาที่ขาย (req.branchId) — ต้องมีเสมอ (admin โหมดทุกสาขา -> 400)
  */
-async function create(data, cashierId) {
+async function create(data, cashierId, branchId) {
+  requireBranch(branchId);
   return withTransaction(async (conn) => {
     const lines = await priceItems(conn, data.items);
     const subtotalSatang = lines.reduce((sum, l) => sum + l.lineSatang, 0);
     const discountSatang = 0; // ส่วนลดใส่ตอนชำระเงิน (payment.service)
     const totalSatang = subtotalSatang - discountSatang;
 
-    const orderNo = await nextOrderNo(conn);
+    const orderNo = await nextOrderNo(conn, branchId);
     const [r] = await conn.query(
-      `INSERT INTO orders (order_no, order_type, table_no, subtotal, discount, total, note, cashier_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO orders (branch_id, order_no, order_type, table_no, subtotal, discount, total, note, cashier_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
+        branchId,
         orderNo,
         data.orderType,
         data.tableNo,
@@ -365,9 +397,13 @@ async function create(data, cashierId) {
  * - ออเดอร์ที่ชำระเงินแล้วยกเลิกไม่ได้
  * ใช้ SELECT ... FOR UPDATE กันการกดพร้อมกันจากหลายเครื่อง
  */
-async function updateStatus(id, nextStatus, user) {
+async function updateStatus(id, nextStatus, user, branchId = null) {
+  const scope = branchClause(branchId, 'orders');
   return withTransaction(async (conn) => {
-    const [[row]] = await conn.query('SELECT id, order_no, status, payment_status FROM orders WHERE id = ? FOR UPDATE', [id]);
+    const [[row]] = await conn.query(
+      `SELECT id, order_no, status, payment_status FROM orders WHERE id = ? AND ${scope.sql} FOR UPDATE`,
+      [id, ...scope.params]
+    );
     if (!row) throw ApiError.notFound('ไม่พบออเดอร์');
 
     if (row.status === nextStatus) {
@@ -398,21 +434,42 @@ async function updateStatus(id, nextStatus, user) {
 }
 
 /**
- * รหัสบาร์โค้ดบนสติ๊กเกอร์กล่อง: "<เลขออเดอร์>-<ลำดับกล่อง>" เช่น 20261128-0001-2 (ไม่มีลำดับกล่อง = ทั้งออเดอร์)
- * คืน { orderNo, box } หรือ null ถ้ารูปแบบไม่ถูกต้อง
+ * รหัสบาร์โค้ดบนสติ๊กเกอร์กล่อง: "<รหัสสาขา 2 หลัก><เลขออเดอร์>-<ลำดับกล่อง>" เช่น 0220261128-0001-3 (สาขา 2)
+ * (Phase 9.2 — เลขออเดอร์ซ้ำได้ระหว่างสาขา จึงนำหน้าด้วย branch_id; ติดกับวันที่โดยไม่มีขีด ให้ Code128 สั้นพอสำหรับสติ๊กเกอร์ 60 มม.;
+ *  สาขา id ≥ 100 ใช้ "<id>-<เลขออเดอร์>"; ไม่มีลำดับกล่อง = ทั้งออเดอร์)
+ * รูปแบบเดิมไม่มีรหัสสาขา (20261128-0001-2, สติ๊กเกอร์ก่อน 9.2 / พิมพ์เลขเอง) ยังใช้ได้ — ค้นในสาขาที่ทำงานอยู่
+ * คืน { branchId, orderNo, box } (branchId = null ถ้าไม่มีรหัสสาขา) หรือ null ถ้ารูปแบบไม่ถูกต้อง
+ * ต้องตรงกับ parseBoxCode ใน frontend/src/utils/boxLabels.js
  */
 function parseBoxCode(code) {
-  const m = /^(\d{8}-\d{4})(?:-(\d{1,3}))?$/.exec(String(code ?? '').trim());
+  const m = /^(?:(\d{2})|(\d{1,6})-)?(\d{8}-\d{4})(?:-(\d{1,3}))?$/.exec(String(code ?? '').trim());
   if (!m) return null;
-  return { orderNo: m[1], box: m[2] ? Number(m[2]) : null };
+  const branch = m[1] ?? m[2];
+  return { branchId: branch ? Number(branch) : null, orderNo: m[3], box: m[4] ? Number(m[4]) : null };
 }
 
-/** ค้นหาออเดอร์จากบาร์โค้ดสติ๊กเกอร์ — คืน { order, box, boxes } (box = ลำดับกล่องที่สแกน หรือ null) */
-async function lookupByCode(code) {
+/**
+ * ค้นหาออเดอร์จากบาร์โค้ดสติ๊กเกอร์ — คืน { order, box, boxes } (box = ลำดับกล่องที่สแกน หรือ null)
+ * branchId = สาขาที่ทำงานอยู่ (null = ทุกสาขา): บาร์โค้ดของสาขาอื่น -> 404,
+ * admin โหมดทุกสาขา + รหัสไม่มีสาขาและเลขซ้ำหลายสาขา -> 409 ให้เลือกสาขา
+ */
+async function lookupByCode(code, branchId = null) {
   const parsed = parseBoxCode(code);
   if (!parsed) throw ApiError.badRequest('รูปแบบบาร์โค้ดไม่ถูกต้อง');
-  const [rows] = await pool.query(`${ORDER_SELECT} WHERE o.order_no = ?`, [parsed.orderNo]);
-  if (!rows[0]) throw ApiError.notFound(`ไม่พบออเดอร์ ${parsed.orderNo}`);
+  if (branchId != null && parsed.branchId != null && parsed.branchId !== branchId) {
+    throw ApiError.notFound(`ไม่พบออเดอร์ ${parsed.orderNo} ในสาขานี้`);
+  }
+  const scope = branchClause(branchId ?? parsed.branchId);
+  const [rows] = await pool.query(`${ORDER_SELECT} WHERE o.order_no = ? AND ${scope.sql} ORDER BY o.id LIMIT 2`, [
+    parsed.orderNo,
+    ...scope.params,
+  ]);
+  if (!rows[0]) {
+    throw ApiError.notFound(branchId != null ? `ไม่พบออเดอร์ ${parsed.orderNo} ในสาขานี้` : `ไม่พบออเดอร์ ${parsed.orderNo}`);
+  }
+  if (rows.length > 1) {
+    throw ApiError.conflict(`เลขออเดอร์ ${parsed.orderNo} มีในหลายสาขา — กรุณาเลือกสาขาก่อน หรือสแกนบาร์โค้ดบนสติ๊กเกอร์`);
+  }
   const [order] = await attachItems([toOrder(rows[0])]);
   const boxes = order.items.reduce((sum, i) => sum + i.quantity, 0);
   if (parsed.box !== null && (parsed.box < 1 || parsed.box > boxes)) {
@@ -421,4 +478,15 @@ async function lookupByCode(code) {
   return { order, box: parsed.box, boxes };
 }
 
-module.exports = { list, listKitchenQueue, getById, create, updateStatus, lookupByCode, parseBoxCode, STATUS_LABEL };
+module.exports = {
+  list,
+  listKitchenQueue,
+  getById,
+  create,
+  updateStatus,
+  lookupByCode,
+  parseBoxCode,
+  branchClause,
+  requireBranch,
+  STATUS_LABEL,
+};

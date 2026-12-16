@@ -13,6 +13,19 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "frontend", "run", "dev"],
       "port": 5173
+    },
+    {
+      "name": "backend-test",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set DB_NAME=food_pos_test&& set PORT=5001&& node backend/src/server.js"],
+      "port": 5001,
+      "url": "http://localhost:5001"
+    },
+    {
+      "name": "frontend-test",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set VITE_BACKEND_URL=http://localhost:5001&& npm --prefix frontend run dev -- --port 5174 --strictPort"],
+      "port": 5174
     }
   ]
 }

@@ -6,7 +6,7 @@ import { ORDER_TYPE } from '../utils/labels';
 import { localName, t } from '../i18n';
 
 /**
- * ฉลากติดกล่อง 1 ดวง = 1 กล่อง — มีบาร์โค้ด "<เลขออเดอร์>-<ลำดับกล่อง>" ให้จุดส่งมอบสแกน (อ่านจาก snapshot ของรายการ)
+ * ฉลากติดกล่อง 1 ดวง = 1 กล่อง — มีบาร์โค้ด "<รหัสสาขา 2 หลัก><เลขออเดอร์>-<ลำดับกล่อง>" ให้จุดส่งมอบสแกน (อ่านจาก snapshot ของรายการ)
  * ขนาดตาม size จาก LABEL_SIZES:
  * - สติ๊กเกอร์ 60x40 มม. : 1 ดวงต่อหน้า ความสูงคงที่ (ตัดข้อความที่ยาวเกินแทนการล้นไปดวงถัดไป)
  * - กระดาษใบเสร็จ 57 มม. : ต่อกันเป็นแถบ ความสูงตามเนื้อหา ตัวใหญ่เต็มความกว้าง คั่นด้วยเส้นประให้ฉีก
@@ -14,7 +14,7 @@ import { localName, t } from '../i18n';
  */
 export default function BoxLabel({ box, order, size = LABEL_SIZES.sticker }) {
   const { item, no, total } = box;
-  const code = boxCode(order.orderNo, no);
+  const code = boxCode(order, no);
   const place = order.orderType === 'dine_in' && order.tableNo ? t('โต๊ะ {0}', [order.tableNo]) : ORDER_TYPE[order.orderType];
   const detail = [item.options.length > 0 && optionText(item.options), item.note && `* ${item.note}`].filter(Boolean);
   const strip = !size.heightMm;

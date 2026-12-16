@@ -165,13 +165,16 @@ CREATE TABLE `menu_options` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
--- order_sequences : ตัวนับเลขออเดอร์รายวัน (ใช้ร่วมกับ transaction
--- เพื่อสร้างเลขออเดอร์ที่ไม่ซ้ำ เช่น 20261107-0001)
+-- order_sequences : ตัวนับเลขออเดอร์รายวันแยกสาขา (ใช้ร่วมกับ transaction
+-- เพื่อสร้างเลขออเดอร์ที่ไม่ซ้ำในสาขา เช่น 20261107-0001 — แต่ละสาขาเริ่ม 0001 ของตัวเอง)
 -- ---------------------------------------------------------------------
 CREATE TABLE `order_sequences` (
-  `seq_date` DATE NOT NULL,
-  `last_no`  INT UNSIGNED NOT NULL DEFAULT 0,
-  PRIMARY KEY (`seq_date`)
+  `branch_id` INT UNSIGNED NOT NULL,
+  `seq_date`  DATE NOT NULL,
+  `last_no`   INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`branch_id`, `seq_date`),
+  CONSTRAINT `fk_order_sequences_branch` FOREIGN KEY (`branch_id`) REFERENCES `branches` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
@@ -182,7 +185,8 @@ CREATE TABLE `order_sequences` (
 -- ---------------------------------------------------------------------
 CREATE TABLE `orders` (
   `id`             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `order_no`       VARCHAR(20) NOT NULL,
+  `branch_id`      INT UNSIGNED NOT NULL COMMENT 'สาขาที่ขาย (Phase 9.2)',
+  `order_no`       VARCHAR(20) NOT NULL COMMENT 'ไม่ซ้ำภายในสาขา — บาร์โค้ดกล่องนำหน้าด้วย branch_id',
   `order_type`     ENUM('dine_in','takeaway') NOT NULL DEFAULT 'dine_in',
   `table_no`       VARCHAR(20) NULL,
   `status`         ENUM('pending','preparing','completed','delivered','cancelled') NOT NULL DEFAULT 'pending' COMMENT 'delivered = ส่งมอบให้ลูกค้าแล้ว (หลังครัวทำเสร็จ)',
@@ -203,12 +207,16 @@ CREATE TABLE `orders` (
   `cancelled_at`   DATETIME NULL,
   `paid_at`        DATETIME NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_orders_order_no` (`order_no`),
+  UNIQUE KEY `uq_orders_branch_order_no` (`branch_id`, `order_no`),
+  KEY `idx_orders_order_no` (`order_no`),
   KEY `idx_orders_created` (`created_at`),
+  KEY `idx_orders_branch_status` (`branch_id`, `status`, `created_at`),
   KEY `idx_orders_status` (`status`, `created_at`),
   KEY `idx_orders_payment` (`payment_status`, `paid_at`),
   KEY `idx_orders_cashier` (`cashier_id`),
   KEY `idx_orders_delivered_by` (`delivered_by`),
+  CONSTRAINT `fk_orders_branch` FOREIGN KEY (`branch_id`) REFERENCES `branches` (`id`)
+    ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT `fk_orders_cashier` FOREIGN KEY (`cashier_id`) REFERENCES `users` (`id`)
     ON UPDATE CASCADE ON DELETE SET NULL,
   CONSTRAINT `fk_orders_delivered_by` FOREIGN KEY (`delivered_by`) REFERENCES `users` (`id`)

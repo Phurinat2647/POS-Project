@@ -24,7 +24,7 @@ Food POS Management System — ระบบ POS ร้านอาหารต�
 | 6 | จัดการผู้ใช้, สูตรอาหาร + ตัดสต็อกอัตโนมัติ, รายงาน PDF | ✅ เสร็จ |
 | 7 | Security, Backup อัตโนมัติ, Deploy | 🚧 Deploy เดโม (Render + Aiven) เสร็จ — เหลือ Security, Backup |
 | 8 | UAT, คู่มือผู้ใช้/ติดตั้ง/API, สไลด์พรีเซนต์ | ⏳ |
-| 9 | หลายสาขา (3 สาขา): 9.1 สาขา+ผูกพนักงาน → 9.2 ออเดอร์/Real-time แยกสาขา → 9.3 สต็อกแยกสาขา → 9.4 ตั้งค่า/เอกสารต่อสาขา → 9.5 รายงานตามสาขา → 9.6 ทดสอบ+deploy | 🚧 9.1 เสร็จ — ถัดไป 9.2 |
+| 9 | หลายสาขา (3 สาขา): 9.1 สาขา+ผูกพนักงาน → 9.2 ออเดอร์/Real-time แยกสาขา → 9.3 สต็อกแยกสาขา → 9.4 ตั้งค่า/เอกสารต่อสาขา → 9.5 รายงานตามสาขา → 9.6 ทดสอบ+deploy | 🚧 9.1–9.2 เสร็จ — ถัดไป 9.3 |
 | 10 | Delivery (ไม่เชื่อมแอปภายนอก) — รอคุยรายละเอียดกับผู้ใช้หลัง Phase 9 | ⏳ |
 
 ลำดับที่ตกลงกัน: Phase 9 → 10 แล้วค่อยกลับไปทำ Security/Backup (7) และ UAT (8)
@@ -106,8 +106,11 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
 - **Flow ของร้าน (SUNMI V3)**: แคชเชียร์รับออเดอร์+ชำระเงิน → ครัวพิมพ์สติ๊กเกอร์กล่องมีบาร์โค้ด → จุดส่งมอบสแกนบาร์โค้ด → ส่งมอบ + พิมพ์ใบเสร็จ
   บาร์โค้ด Code128 = `<เลขออเดอร์>-<ลำดับกล่อง>` (เช่น `20261128-0001-2`) — `parseBoxCode` ใน backend `order.service` ต้องตรงกับ `utils/boxLabels.js`;
   `GET /orders/lookup?code=` (admin/cashier) คืน `{ order, box, boxes }`
+  **Phase 9.2**: บาร์โค้ดใหม่ = `<branch_id 2 หลัก><เลขออเดอร์>-<กล่อง>` เช่น `0220261128-0001-3` (ไม่มีขีดเพื่อให้ Code128 ≤ ~52 มม. บนสติ๊กเกอร์ 60 มม.; id ≥ 100 ใช้ `<id>-<เลขออเดอร์>`),
+  `orderCode`/`boxCode(order, no)`/`codeMatchesOrder` ใน `utils/boxLabels.js`; รหัสเดิมไม่มีสาขา (สติ๊กเกอร์เก่า/พิมพ์เลขคิว) ค้นในสาขาที่ทำงานอยู่ — admin ทุกสาขาเจอเลขซ้ำ → 409
   ใช้ `SELECT ... FOR UPDATE` ใน transaction; `TRANSITIONS` ใน backend ต้องตรงกับ `ORDER_NEXT_STEP`/`canCancelOrder` ใน `frontend/src/utils/labels.js`
-- **Socket events**: `order:created`, `order:updated` (`{ order }`), `menu:updated` (`{ menu }`) — ส่งไปทุก role
+- **Socket events**: `order:created`, `order:updated` (`{ order }`) ส่งด้วย `emitOrderEvent` เฉพาะห้อง `branch:<order.branchId>` + `branch:all` (admin โหมดทุกสาขา);
+  `menu:updated` (`{ menu }`) ส่งทุก role — socket เข้าห้องสาขาตอน handshake (`auth.branchId` จาก `SocketContext` = สาขาที่ admin เลือก, พนักงานใช้สาขาที่ประจำเสมอ)
 - **Payment** — 1 ออเดอร์ชำระได้ครั้งเดียว (`UNIQUE(order_id)`), ต้องอัปเดต `orders.payment_status='paid'` และ `paid_at` ใน transaction เดียวกัน
   (`payment.service.js`: lock ด้วย FOR UPDATE, ส่วนลด amount/percent คำนวณจาก `orders.subtotal` ใน DB, เขียน `orders.discount/total` ตอนชำระ)
   ค่าตั้งต้นที่ผู้ใช้เลือก: admin+cashier ให้ส่วนลดได้, ชำระได้ทั้งตอนส่งออเดอร์และภายหลัง
@@ -131,7 +134,11 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
 - **สาขา (Phase 9.1)** `branch.service.js` — `users.branch_id`: cashier/kitchen ต้องประจำ 1 สาขาที่เปิดใช้งาน, admin = NULL (เห็นทุกสาขา);
   ปิด/ลบสาขาที่ยังมีพนักงานไม่ได้ (409), ต้องเหลือสาขาที่เปิด ≥ 1; `authenticate` ตั้ง `req.branchId` = สาขาที่ทำงาน
   (พนักงาน = สาขาตัวเอง, admin = header `X-Branch-Id` ที่เลือกจาก `components/BranchSwitcher.jsx` ที่ Topbar — เก็บ `localStorage['food_pos_branch']` ผ่าน `getSelectedBranchId` ใน `api.js`; ไม่ส่ง/ไม่พบ = null = ทุกสาขา);
-  `GET /auth/me` คืน `currentBranchId`; ขั้นต่อไป (9.2+) ให้ใช้ `req.branchId` กรอง/บันทึกข้อมูลแยกสาขา
+  `GET /auth/me` คืน `currentBranchId`; ขั้นต่อไป (9.3+) ให้ใช้ `req.branchId` กรอง/บันทึกข้อมูลแยกสาขา
+- **ออเดอร์แยกสาขา (Phase 9.2)** — `orders.branch_id` NOT NULL, เลขออเดอร์นับต่อสาขา (`order_sequences` PK `(branch_id, seq_date)`, `UNIQUE(branch_id, order_no)` — เลขเดียวกันได้ระหว่างสาขา);
+  สร้างออเดอร์ใช้ `req.branchId` (admin ทุกสาขา → 400 `requireBranch`, POS แสดงแถบเตือน); ทุก query ใน `order.service`/`payment.service` รับ `branchId` แล้วกรองด้วย `branchClause`
+  — ออเดอร์สาขาอื่น = 404 (ดู/รายการ/คิวครัว/lookup/สถานะ/ชำระ/ใบเสร็จ), admin ทุกสาขาเห็นทั้งหมด + ป้ายชื่อสาขา `components/OrderBranch.jsx`; ลบสาขาที่มีออเดอร์ไม่ได้ (409)
+  ยังไม่แยกสาขา: Dashboard/รายงาน (9.5), สต็อก (9.3), ตั้งค่าร้าน/หัวใบเสร็จ (9.4)
 - **ผู้ใช้** (`user.service.js`, admin เท่านั้น) — ห้ามแก้ role/ปิด/ลบ/รีเซ็ตรหัส ของตัวเอง, ต้องเหลือ admin ที่ active ≥ 1 (ล็อก FOR UPDATE),
   username เก็บตัวพิมพ์เล็ก a-z0-9._- ; `authenticate` โหลดผู้ใช้จาก DB ทุก request จึงปิดใช้งาน/เปลี่ยน role มีผลทันที
 - **รายงาน/Dashboard** นับเฉพาะ `payment_status='paid'` ตาม `paid_at`
@@ -143,7 +150,7 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
 ## ฐานข้อมูล
 
 - ฐานข้อมูลเดียว `food_pos`, `utf8mb4_unicode_ci`, InnoDB, timezone `+07:00` (ตั้งทั้ง pool และ session)
-- 16 ตาราง: roles, branches, users, categories, menus, menu_options, order_sequences, orders, order_items, order_item_options, payments, ingredients, inventory_transactions, menu_ingredients, option_ingredients, settings
+- 16 ตาราง (orders/order_sequences มี `branch_id`): roles, branches, users, categories, menus, menu_options, order_sequences, orders, order_items, order_item_options, payments, ingredients, inventory_transactions, menu_ingredients, option_ingredients, settings
 - `menu_options` ผูกได้ 3 ระดับ: `menu_id` (เมนูเดียว) / `category_id` (ทั้งหมวด) / ทั้งคู่ NULL (ทุกเมนู) — ห้ามกำหนดทั้งสองค่าพร้อมกัน (ตรวจที่ API ด้วย `scope` — ไม่มี CHECK เพราะ MySQL 8 ห้าม CHECK บนคอลัมน์ FK ที่มี CASCADE)
   `option_type`: `size` เลือกได้ 1 อย่าง (มี `is_default`), `topping` เลือกได้หลายอย่าง
 - สถานะ: `orders.status` = pending/preparing/completed/delivered/cancelled, `orders.payment_status` = unpaid/paid, `menus.status` = available/sold_out
