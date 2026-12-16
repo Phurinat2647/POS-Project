@@ -27,7 +27,17 @@ describe('สาขา (Phase 9.1)', () => {
 
     const admin = await me('admin');
     assert.equal(admin.branchId, null);
-    assert.equal(admin.currentBranchId, null);
+    // มีสาขาที่เปิดใช้งานสาขาเดียว -> admin ทำงานในสาขานั้นอัตโนมัติ (Topbar ไม่มีตัวเลือกสาขา)
+    assert.equal(admin.currentBranchId, 1);
+    assert.equal((await me('admin', { 'X-Branch-Id': '999' })).currentBranchId, 1);
+  });
+
+  test('มีสาขาเดียว: admin ขายได้โดยไม่ต้องเลือกสาขา', async () => {
+    const menus = await asAdmin('GET', '/pos/catalog');
+    const menu = menus.body.data.menus.find((m) => m.status === 'available');
+    const res = await asAdmin('POST', '/orders', { items: [{ menuId: menu.id, quantity: 1 }] });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.data.branchId, 1);
     for (const role of ['cashier', 'kitchen']) {
       const u = await me(role);
       assert.equal(u.branchId, 1);
@@ -114,7 +124,8 @@ describe('สาขา (Phase 9.1)', () => {
     assert.ok(!active.body.data.some((b) => b.id === branch2.id));
     const all = await asAdmin('GET', '/branches?includeInactive=1');
     assert.ok(all.body.data.some((b) => b.id === branch2.id));
-    assert.equal((await me('admin', { 'X-Branch-Id': String(branch2.id) })).currentBranchId, null);
+    // เลือกสาขาที่ปิดอยู่ = ไม่ได้เลือก -> เหลือสาขาที่เปิดสาขาเดียว จึงใช้สาขาหลัก
+    assert.equal((await me('admin', { 'X-Branch-Id': String(branch2.id) })).currentBranchId, 1);
   });
 
   test('ต้องเหลือสาขาที่เปิดใช้งานอย่างน้อย 1 สาขา', async () => {

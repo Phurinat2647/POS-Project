@@ -9,7 +9,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { useSocketEvent, useSocketReconnect } from '../contexts/SocketContext';
 import { getPosCatalog } from '../services/pos.service';
 import { createOrder } from '../services/order.service';
-import { getSelectedBranchId } from '../services/api';
 import { showError } from '../utils/alert';
 import { formatCurrency, formatNumber } from '../utils/format';
 import { toBaht } from '../utils/money';
@@ -47,8 +46,9 @@ export default function PosPage() {
   const [search, setSearch] = useState('');
 
   const { user } = useAuth();
-  // admin ที่เลือก "ทุกสาขา" ต้องเลือกสาขาก่อนขาย (Backend ตอบ 400 เช่นกัน) — โหลดหน้าใหม่เมื่อเปลี่ยนสาขา จึงอ่านครั้งเดียวพอ
-  const needBranch = user?.role === 'admin' && !getSelectedBranchId();
+  // admin โหมด "ทุกสาขา" (มีหลายสาขาและยังไม่เลือก) ต้องเลือกสาขาก่อนขาย — Backend ตอบ 400 เช่นกัน
+  // currentBranchId มาจาก /auth/me (มีสาขาเดียว Backend เลือกให้อัตโนมัติ)
+  const needBranch = user?.role === 'admin' && user.currentBranchId == null;
   // ตะกร้าจำไว้ใน sessionStorage — เปลี่ยนหน้าแล้วกลับมายังอยู่ (หายเมื่อปิดแท็บ/ออกจากระบบ)
   const [saved] = useState(() => loadPosCart(user?.id));
   const [lines, setLines] = useState(() => saved?.lines ?? []);

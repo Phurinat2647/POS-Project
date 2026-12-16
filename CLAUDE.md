@@ -133,7 +133,7 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
     เมนูหมดอัตโนมัติยังคิดจากสูตรเมนูอย่างเดียว; ค่าตั้งต้นใน `OPTION_RECIPES` ของ `database/recipes.js` (จับคู่ด้วยชื่อตัวเลือก)
 - **สาขา (Phase 9.1)** `branch.service.js` — `users.branch_id`: cashier/kitchen ต้องประจำ 1 สาขาที่เปิดใช้งาน, admin = NULL (เห็นทุกสาขา);
   ปิด/ลบสาขาที่ยังมีพนักงานไม่ได้ (409), ต้องเหลือสาขาที่เปิด ≥ 1; `authenticate` ตั้ง `req.branchId` = สาขาที่ทำงาน
-  (พนักงาน = สาขาตัวเอง, admin = header `X-Branch-Id` ที่เลือกจาก `components/BranchSwitcher.jsx` ที่ Topbar — เก็บ `localStorage['food_pos_branch']` ผ่าน `getSelectedBranchId` ใน `api.js`; ไม่ส่ง/ไม่พบ = null = ทุกสาขา);
+  (พนักงาน = สาขาตัวเอง, admin = header `X-Branch-Id` ที่เลือกจาก `components/BranchSwitcher.jsx` ที่ Topbar — เก็บ `localStorage['food_pos_branch']` ผ่าน `getSelectedBranchId` ใน `api.js`; ไม่ส่ง/ไม่พบ = null = ทุกสาขา — แต่ถ้ามีสาขาที่เปิดใช้งานสาขาเดียวจะใช้สาขานั้นอัตโนมัติ เพราะ Topbar ซ่อนตัวเลือก; กติกาอยู่ที่ `branch.service.resolveWorkingBranch` ใช้ทั้ง HTTP และ socket, frontend อ่าน `user.currentBranchId` จาก `/auth/me` (login เรียก me ต่อ));
   `GET /auth/me` คืน `currentBranchId`; ขั้นต่อไป (9.3+) ให้ใช้ `req.branchId` กรอง/บันทึกข้อมูลแยกสาขา
 - **ออเดอร์แยกสาขา (Phase 9.2)** — `orders.branch_id` NOT NULL, เลขออเดอร์นับต่อสาขา (`order_sequences` PK `(branch_id, seq_date)`, `UNIQUE(branch_id, order_no)` — เลขเดียวกันได้ระหว่างสาขา);
   สร้างออเดอร์ใช้ `req.branchId` (admin ทุกสาขา → 400 `requireBranch`, POS แสดงแถบเตือน); ทุก query ใน `order.service`/`payment.service` รับ `branchId` แล้วกรองด้วย `branchClause`

@@ -40,6 +40,23 @@ async function findActiveId(id, conn = pool) {
   return row ? row.id : null;
 }
 
+/**
+ * สาขาที่ทำงานอยู่ของผู้ใช้ (Phase 9) — ใช้ร่วมกันทั้ง HTTP (middlewares/auth) และ Socket.IO
+ * - cashier/kitchen: สาขาที่ประจำเสมอ (ส่งสาขามาเองไม่มีผล)
+ * - admin: สาขาที่เลือก (ต้องเปิดใช้งาน); ไม่ได้เลือก/ไม่พบ -> ถ้ามีสาขาที่เปิดใช้งานสาขาเดียวใช้สาขานั้น ไม่อย่างนั้น null (ทุกสาขา)
+ *   (มีสาขาเดียว Topbar ไม่แสดงตัวเลือก — ถ้าไม่เลือกให้อัตโนมัติ admin จะขายไม่ได้)
+ */
+async function resolveWorkingBranch(user, requested) {
+  if (user.role !== 'admin') return user.branchId;
+  const id = Number(requested);
+  if (Number.isInteger(id) && id > 0) {
+    const found = await findActiveId(id);
+    if (found) return found;
+  }
+  const [active] = await pool.query('SELECT id FROM branches WHERE is_active = 1 LIMIT 2');
+  return active.length === 1 ? active[0].id : null;
+}
+
 async function assertNameAvailable(conn, name, exceptId = 0) {
   const [[dup]] = await conn.query('SELECT id FROM branches WHERE name = ? AND id <> ?', [name, exceptId]);
   if (dup) throw ApiError.conflict('มีสาขาชื่อนี้อยู่แล้ว');
@@ -106,4 +123,4 @@ async function remove(id) {
   });
 }
 
-module.exports = { list, getById, findActiveId, create, update, remove };
+module.exports = { list, getById, findActiveId, resolveWorkingBranch, create, update, remove };
