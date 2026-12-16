@@ -1,7 +1,7 @@
 const ApiError = require('../utils/ApiError');
 const v = require('../utils/validate');
 const service = require('../services/order.service');
-const { emitEvent } = require('../config/socket');
+const { emitOrderEvent } = require('../config/socket');
 const menuAvailability = require('../services/menuAvailability.service');
 
 const ORDER_TYPES = ['dine_in', 'takeaway'];
@@ -61,6 +61,7 @@ function parseStatuses(value) {
 async function list(req, res) {
   const q = req.query;
   const data = await service.list({
+    branchId: req.branchId,
     statuses: parseStatuses(q.status),
     paymentStatus: q.paymentStatus ? v.oneOf(q.paymentStatus, PAYMENT_STATUSES, 'สถานะการชำระเงิน') : null,
     date: v.optionalDate(q.date),
@@ -72,25 +73,26 @@ async function list(req, res) {
 }
 
 async function kitchenQueue(req, res) {
-  const data = await service.listKitchenQueue();
+  const data = await service.listKitchenQueue({ branchId: req.branchId });
   res.json({ success: true, data });
 }
 
 async function getOne(req, res) {
-  const data = await service.getById(v.id(req.params.id));
+  const data = await service.getById(v.id(req.params.id), undefined, req.branchId);
   res.json({ success: true, data });
 }
 
 async function create(req, res) {
+  service.requireBranch(req.branchId); // admin โหมด "ทุกสาขา" ต้องเลือกสาขาก่อนขาย
   let order;
   try {
-    order = await service.create(parseCreate(req.body), req.user.id);
+    order = await service.create(parseCreate(req.body), req.user.id, req.branchId);
   } catch (err) {
     // วัตถุดิบไม่พอ -> ตั้งเมนูที่ทำไม่ได้เป็น "หมด" ทันที แล้วแจ้งข้อผิดพลาดตามเดิม
     if (err.stockShortage) await menuAvailability.syncAndNotify();
     throw err;
   }
-  emitEvent('order:created', { order });
+  emitOrderEvent('order:created', order);
   await menuAvailability.syncAndNotify();
   res.status(201).json({ success: true, data: order, message: `สร้างออเดอร์ ${order.orderNo} สำเร็จ` });
 }
@@ -105,14 +107,14 @@ const STATUS_MESSAGE = {
 /** GET /orders/lookup?code=20261128-0001-2 — สแกนบาร์โค้ดสติ๊กเกอร์ที่จุดส่งมอบ */
 async function lookup(req, res) {
   const code = v.requiredString(req.query.code, 'บาร์โค้ด', 30);
-  const data = await service.lookupByCode(code);
+  const data = await service.lookupByCode(code, req.branchId);
   res.json({ success: true, data });
 }
 
 async function updateStatus(req, res) {
   const status = v.oneOf(req.body?.status, Object.keys(STATUS_MESSAGE), 'สถานะ');
-  const order = await service.updateStatus(v.id(req.params.id), status, req.user);
-  emitEvent('order:updated', { order });
+  const order = await service.updateStatus(v.id(req.params.id), status, req.user, req.branchId);
+  emitOrderEvent('order:updated', order);
   if (status === 'cancelled') await menuAvailability.syncAndNotify(); // คืนสต็อกแล้ว เมนูที่หมดอาจกลับมาขายได้
   res.json({ success: true, data: order, message: `${STATUS_MESSAGE[status]} (${order.orderNo})` });
 }

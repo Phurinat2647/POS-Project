@@ -40,6 +40,23 @@ async function columnExists(table, column) {
   return rows.length > 0;
 }
 
+async function indexExists(table, name) {
+  const [rows] = await pool.query(
+    'SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1',
+    [env.db.database, table, name]
+  );
+  return rows.length > 0;
+}
+
+async function foreignKeyExists(table, name) {
+  const [rows] = await pool.query(
+    `SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
+      WHERE CONSTRAINT_SCHEMA = ? AND TABLE_NAME = ? AND CONSTRAINT_NAME = ? AND CONSTRAINT_TYPE = 'FOREIGN KEY'`,
+    [env.db.database, table, name]
+  );
+  return rows.length > 0;
+}
+
 const MIGRATIONS = [
   {
     name: 'Phase 6: inventory_transactions.quantity >= 0',
@@ -233,6 +250,111 @@ const MIGRATIONS = [
           );
           console.log(`  + ${table}.display_unit`);
         }
+      }
+    },
+  },
+  {
+    name: 'Phase 9.1 หลายสาขา: ตาราง branches + users.branch_id (ข้อมูลเดิมเป็นของ "สาขาหลัก")',
+    async run() {
+      await pool.query(
+        `CREATE TABLE IF NOT EXISTS \`branches\` (
+           \`id\`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+           \`name\`       VARCHAR(100) NOT NULL,
+           \`address\`    VARCHAR(255) NULL,
+           \`phone\`      VARCHAR(20)  NULL,
+           \`is_active\`  TINYINT(1)   NOT NULL DEFAULT 1,
+           \`created_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+           \`updated_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+           PRIMARY KEY (\`id\`),
+           UNIQUE KEY \`uq_branches_name\` (\`name\`)
+         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+      );
+      const [[{ n }]] = await pool.query('SELECT COUNT(*) AS n FROM branches');
+      if (Number(n) === 0) {
+        await pool.query("INSERT INTO branches (name) VALUES ('สาขาหลัก')");
+        console.log('  + สร้างสาขา "สาขาหลัก"');
+      }
+      if (!(await columnExists('users', 'branch_id'))) {
+        await pool.query(
+          `ALTER TABLE \`users\` ADD COLUMN \`branch_id\` INT UNSIGNED NULL
+             COMMENT 'สาขาที่ประจำ (cashier/kitchen) — NULL = admin เห็นทุกสาขา' AFTER \`role_id\`,
+           ADD KEY \`idx_users_branch\` (\`branch_id\`),
+           ADD CONSTRAINT \`fk_users_branch\` FOREIGN KEY (\`branch_id\`) REFERENCES \`branches\` (\`id\`)
+             ON UPDATE CASCADE ON DELETE RESTRICT`
+        );
+        console.log('  + เพิ่ม users.branch_id');
+      }
+      // พนักงานที่ยังไม่มีสาขา (cashier/kitchen) -> สาขาแรก; admin ไม่ผูกสาขา (เห็นทุกสาขา)
+      const [r] = await pool.query(
+        `UPDATE users u JOIN roles ro ON ro.id = u.role_id
+            SET u.branch_id = (SELECT MIN(id) FROM branches)
+          WHERE u.branch_id IS NULL AND ro.name <> 'admin'`
+      );
+      if (r.affectedRows) console.log(`  + ผูกพนักงาน ${r.affectedRows} คนกับสาขาแรก`);
+    },
+  },
+  {
+    name: 'Phase 9.2 ออเดอร์แยกสาขา: orders.branch_id + order_sequences ต่อสาขา (ออเดอร์เดิมเป็นของสาขาแรก)',
+    async run() {
+      const [[{ firstId }]] = await pool.query('SELECT MIN(id) AS firstId FROM branches');
+      if (!firstId) throw new Error('ยังไม่มีสาขา — รันขั้น Phase 9.1 ก่อน');
+
+      if (!(await columnExists('orders', 'branch_id'))) {
+        await pool.query(
+          `ALTER TABLE \`orders\` ADD COLUMN \`branch_id\` INT UNSIGNED NULL COMMENT 'สาขาที่ขาย (Phase 9.2)' AFTER \`id\``
+        );
+        console.log('  + เพิ่ม orders.branch_id');
+      }
+      const [r] = await pool.query('UPDATE orders SET branch_id = ? WHERE branch_id IS NULL', [firstId]);
+      if (r.affectedRows) console.log(`  + ผูกออเดอร์เดิม ${r.affectedRows} รายการกับสาขาแรก`);
+      const [[col]] = await pool.query(
+        "SELECT IS_NULLABLE AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'orders' AND COLUMN_NAME = 'branch_id'",
+        [env.db.database]
+      );
+      if (col.n === 'YES') {
+        await pool.query(
+          "ALTER TABLE `orders` MODIFY `branch_id` INT UNSIGNED NOT NULL COMMENT 'สาขาที่ขาย (Phase 9.2)'"
+        );
+      }
+      if (await indexExists('orders', 'uq_orders_order_no')) {
+        await pool.query('ALTER TABLE `orders` DROP INDEX `uq_orders_order_no`');
+        console.log('  - ลบ UNIQUE orders.order_no (เลขออเดอร์ซ้ำได้ระหว่างสาขา)');
+      }
+      if (!(await indexExists('orders', 'uq_orders_branch_order_no'))) {
+        await pool.query('ALTER TABLE `orders` ADD UNIQUE KEY `uq_orders_branch_order_no` (`branch_id`, `order_no`)');
+        console.log('  + เพิ่ม UNIQUE orders(branch_id, order_no)');
+      }
+      if (!(await indexExists('orders', 'idx_orders_order_no'))) {
+        await pool.query('ALTER TABLE `orders` ADD KEY `idx_orders_order_no` (`order_no`)');
+      }
+      if (!(await indexExists('orders', 'idx_orders_branch_status'))) {
+        await pool.query('ALTER TABLE `orders` ADD KEY `idx_orders_branch_status` (`branch_id`, `status`, `created_at`)');
+      }
+      if (!(await foreignKeyExists('orders', 'fk_orders_branch'))) {
+        await pool.query(
+          `ALTER TABLE \`orders\` ADD CONSTRAINT \`fk_orders_branch\` FOREIGN KEY (\`branch_id\`)
+             REFERENCES \`branches\` (\`id\`) ON UPDATE CASCADE ON DELETE RESTRICT`
+        );
+        console.log('  + เพิ่ม FK orders.branch_id');
+      }
+
+      // ตัวนับเลขออเดอร์: (seq_date) -> (branch_id, seq_date) — ตัวนับเดิมเป็นของสาขาแรก
+      if (!(await columnExists('order_sequences', 'branch_id'))) {
+        await pool.query(
+          'ALTER TABLE `order_sequences` ADD COLUMN `branch_id` INT UNSIGNED NOT NULL DEFAULT 0 FIRST'
+        );
+        await pool.query('UPDATE order_sequences SET branch_id = ?', [firstId]);
+        await pool.query(
+          `ALTER TABLE \`order_sequences\` ALTER \`branch_id\` DROP DEFAULT,
+             DROP PRIMARY KEY, ADD PRIMARY KEY (\`branch_id\`, \`seq_date\`)`
+        );
+        console.log('  + order_sequences แยกตามสาขา');
+      }
+      if (!(await foreignKeyExists('order_sequences', 'fk_order_sequences_branch'))) {
+        await pool.query(
+          `ALTER TABLE \`order_sequences\` ADD CONSTRAINT \`fk_order_sequences_branch\` FOREIGN KEY (\`branch_id\`)
+             REFERENCES \`branches\` (\`id\`) ON UPDATE CASCADE ON DELETE CASCADE`
+        );
       }
     },
   },

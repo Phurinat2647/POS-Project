@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
+  Building2,
   Activity,
   ChartColumn,
   ChefHat,
@@ -28,6 +29,7 @@ import { SocketProvider, useSocketStatus } from '../contexts/SocketContext';
 import { ROLES } from '../utils/roles';
 import { t, tApi } from '../i18n';
 import LanguageSwitcher from '../components/LanguageSwitcher';
+import BranchSwitcher from '../components/BranchSwitcher';
 
 /**
  * เมนูใน Sidebar — roles ว่าง = ทุก role
@@ -45,6 +47,7 @@ const NAV_ITEMS = [
   { to: '/categories', label: t('หมวดหมู่'), icon: FolderTree, roles: [ROLES.ADMIN] },
   { to: '/menu-options', label: t('ตัวเลือกเมนู'), icon: ListPlus, roles: [ROLES.ADMIN] },
   { to: '/users', label: t('ผู้ใช้งาน'), icon: Users, roles: [ROLES.ADMIN] },
+  { to: '/branches', label: t('สาขา'), icon: Building2, roles: [ROLES.ADMIN] },
   { to: '/settings', label: t('ตั้งค่าร้าน'), icon: Store, roles: [ROLES.ADMIN] },
   { to: '/system-status', label: t('สถานะระบบ'), icon: Activity, roles: [ROLES.ADMIN] },
 ];
@@ -144,6 +147,7 @@ function LayoutShell() {
           </button>
           <div className="flex-1" />
           <div className="flex items-center gap-2 sm:gap-3">
+            <BranchSwitcher />
             <ConnectionStatus />
             <LanguageSwitcher />
             <div className="hidden text-right leading-tight sm:block">

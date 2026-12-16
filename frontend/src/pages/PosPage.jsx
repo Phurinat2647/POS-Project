@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ImageOff, Search, ShoppingCart } from 'lucide-react';
+import { Building2, ImageOff, Search, ShoppingCart } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { EmptyState, ErrorState, LoadingState } from '../components/States';
 import MenuItemModal, { MAX_QTY, buildLine, lineUnitSatang } from '../components/pos/MenuItemModal';
@@ -9,6 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useSocketEvent, useSocketReconnect } from '../contexts/SocketContext';
 import { getPosCatalog } from '../services/pos.service';
 import { createOrder } from '../services/order.service';
+import { getSelectedBranchId } from '../services/api';
 import { showError } from '../utils/alert';
 import { formatCurrency, formatNumber } from '../utils/format';
 import { toBaht } from '../utils/money';
@@ -46,6 +47,8 @@ export default function PosPage() {
   const [search, setSearch] = useState('');
 
   const { user } = useAuth();
+  // admin ที่เลือก "ทุกสาขา" ต้องเลือกสาขาก่อนขาย (Backend ตอบ 400 เช่นกัน) — โหลดหน้าใหม่เมื่อเปลี่ยนสาขา จึงอ่านครั้งเดียวพอ
+  const needBranch = user?.role === 'admin' && !getSelectedBranchId();
   // ตะกร้าจำไว้ใน sessionStorage — เปลี่ยนหน้าแล้วกลับมายังอยู่ (หายเมื่อปิดแท็บ/ออกจากระบบ)
   const [saved] = useState(() => loadPosCart(user?.id));
   const [lines, setLines] = useState(() => saved?.lines ?? []);
@@ -163,6 +166,10 @@ export default function PosPage() {
   };
 
   const submit = async () => {
+    if (needBranch) {
+      showError(t('กรุณาเลือกสาขาที่ Topbar ก่อนขาย'));
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await createOrder({
@@ -234,6 +241,12 @@ export default function PosPage() {
   return (
     <div className="mx-auto max-w-7xl lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-5">
       <section className="pb-24 lg:pb-0">
+        {needBranch && (
+          <div role="alert" className="mb-4 flex items-start gap-2 rounded-xl border border-warning/40 bg-amber-50 p-3 text-sm text-amber-900">
+            <Building2 size={18} className="mt-0.5 shrink-0" />
+            <span>{t('ตอนนี้เลือก "ทุกสาขา" อยู่ — กรุณาเลือกสาขาที่ Topbar ก่อนขาย เพื่อให้ออเดอร์เข้าครัวของสาขานั้น')}</span>
+          </div>
+        )}
         <div className="mb-4 flex flex-col gap-3">
           <div className="relative">
             <Search size={18} className="absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />

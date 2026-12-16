@@ -6,6 +6,7 @@ import Swal from 'sweetalert2';
 import PageHeader from '../components/PageHeader';
 import Modal from '../components/Modal';
 import OrderItems from '../components/OrderItems';
+import OrderBranch from '../components/OrderBranch';
 import { EmptyState, ErrorState, LoadingState } from '../components/States';
 import { useSocketEvent, useSocketReconnect } from '../contexts/SocketContext';
 import { getOrders, openReceipt, updateOrderStatus } from '../services/order.service';
@@ -175,7 +176,9 @@ export default function OrdersPage() {
                 <tbody className="divide-y divide-slate-100">
                   {data.orders.map((o) => (
                     <tr key={o.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-3 font-medium">{o.orderNo}</td>
+                      <td className="px-4 py-3 font-medium">
+                        {o.orderNo} <OrderBranch order={o} className="ml-1" />
+                      </td>
                       <td className="px-4 py-3 text-slate-600">{formatTime(o.createdAt)}</td>
                       <td className="px-4 py-3">{placeText(o)}</td>
                       <td className="px-4 py-3 text-right tabular-nums">{o.itemCount}</td>
@@ -199,7 +202,9 @@ export default function OrdersPage() {
                 <li key={o.id}>
                   <button className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left" onClick={() => setSelectedId(o.id)}>
                     <div className="min-w-0">
-                      <div className="font-medium">{o.orderNo}</div>
+                      <div className="font-medium">
+                        {o.orderNo} <OrderBranch order={o} className="ml-1" />
+                      </div>
                       <div className="text-xs text-slate-500">
                         {formatTime(o.createdAt)} · {placeText(o)} · {o.itemCount} {t('รายการ')}
                       </div>
@@ -321,6 +326,7 @@ function OrderDetailModal({ order, busy, onClose, onChangeStatus, onPay }) {
         <StatusBadge map={ORDER_STATUS} value={order.status} />
         <StatusBadge map={PAYMENT_STATUS} value={order.paymentStatus} />
         <span className="badge bg-slate-100 text-slate-700">{placeText(order)}</span>
+        <OrderBranch order={order} />
       </div>
 
       <OrderItems items={order.items} showPrice />

@@ -18,11 +18,15 @@ INSERT INTO `roles` (`id`, `name`, `display_name`) VALUES
   (2, 'cashier', 'แคชเชียร์'),
   (3, 'kitchen', 'ห้องครัว');
 
--- users ---------------------------------------------------------------
-INSERT INTO `users` (`role_id`, `username`, `password_hash`, `full_name`, `phone`) VALUES
-  (1, 'admin',   '$2b$10$5kMmur7wtz90POCvhGR.M.SqQ1yzdRaDzLDCY9ZTnUiD/ZvhJOqVC', 'ผู้ดูแลระบบ', NULL),
-  (2, 'cashier', '$2b$10$6C0gjCY2CEnsYNiWnBd4t.kAmcRn5uX5SXXwdm4P1wxleYgMecAei', 'สมใจ ขายดี',  '0810000001'),
-  (3, 'kitchen', '$2b$10$YOJqemm/JCyKV.tJMZg6A.cUSnA9XWAB8fzpuQfIBY.xf8U5AesYu', 'สมชาย ทำอร่อย', '0810000002');
+-- branches (Phase 9) — ข้อมูลเดิมทั้งหมดเป็นของสาขาหลัก ---------------
+INSERT INTO `branches` (`id`, `name`) VALUES
+  (1, 'สาขาหลัก');
+
+-- users (admin ไม่ผูกสาขา = เห็นทุกสาขา) --------------------------------
+INSERT INTO `users` (`role_id`, `branch_id`, `username`, `password_hash`, `full_name`, `phone`) VALUES
+  (1, NULL, 'admin',   '$2b$10$5kMmur7wtz90POCvhGR.M.SqQ1yzdRaDzLDCY9ZTnUiD/ZvhJOqVC', 'ผู้ดูแลระบบ', NULL),
+  (2, 1,    'cashier', '$2b$10$6C0gjCY2CEnsYNiWnBd4t.kAmcRn5uX5SXXwdm4P1wxleYgMecAei', 'สมใจ ขายดี',  '0810000001'),
+  (3, 1,    'kitchen', '$2b$10$YOJqemm/JCyKV.tJMZg6A.cUSnA9XWAB8fzpuQfIBY.xf8U5AesYu', 'สมชาย ทำอร่อย', '0810000002');
 
 -- categories ----------------------------------------------------------
 INSERT INTO `categories` (`id`, `name`, `description`, `sort_order`) VALUES

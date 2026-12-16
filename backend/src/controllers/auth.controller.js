@@ -16,7 +16,8 @@ async function login(req, res) {
 
 /** GET /api/auth/me */
 async function me(req, res) {
-  res.json({ success: true, data: req.user });
+  // currentBranchId = สาขาที่ทำงานอยู่ (admin เลือกจาก header X-Branch-Id, null = ทุกสาขา)
+  res.json({ success: true, data: { ...req.user, currentBranchId: req.branchId } });
 }
 
 /** PUT /api/auth/change-password  { currentPassword, newPassword } */

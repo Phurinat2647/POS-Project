@@ -1,7 +1,7 @@
 const ApiError = require('../utils/ApiError');
 const v = require('../utils/validate');
 const service = require('../services/payment.service');
-const { emitEvent } = require('../config/socket');
+const { emitOrderEvent } = require('../config/socket');
 
 const METHODS = ['cash', 'promptpay'];
 const DISCOUNT_TYPES = ['amount', 'percent'];
@@ -26,8 +26,8 @@ function parsePayment(body = {}) {
 }
 
 async function pay(req, res) {
-  const order = await service.pay(v.id(req.params.id), parsePayment(req.body), req.user.id);
-  emitEvent('order:updated', { order });
+  const order = await service.pay(v.id(req.params.id), parsePayment(req.body), req.user.id, req.branchId);
+  emitOrderEvent('order:updated', order);
   const change = order.payment.changeAmount;
   res.status(201).json({
     success: true,
@@ -37,7 +37,7 @@ async function pay(req, res) {
 }
 
 async function receipt(req, res) {
-  res.json({ success: true, data: await service.getReceipt(v.id(req.params.id)) });
+  res.json({ success: true, data: await service.getReceipt(v.id(req.params.id), req.branchId) });
 }
 
 module.exports = { pay, receipt };

@@ -8,6 +8,7 @@ function parseProfile(body = {}) {
     fullName: v.requiredString(body.fullName, 'ชื่อ-นามสกุล', 150),
     phone: v.optionalString(body.phone, 'เบอร์โทร', 20),
     role: v.oneOf(body.role, ROLES, 'ตำแหน่ง'),
+    branchId: v.optionalId(body.branchId, 'สาขา'), // admin ไม่ต้องเลือก (ถูกเก็บเป็น NULL)
   };
 }
 

@@ -5,6 +5,7 @@ import Modal from '../components/Modal';
 import { EmptyState, ErrorState, LoadingState } from '../components/States';
 import { useAuth } from '../contexts/AuthContext';
 import { createUser, deleteUser, getRoles, getUsers, resetUserPassword, updateUser } from '../services/user.service';
+import { getBranches } from '../services/branch.service';
 import { confirmDelete, showError, toastSuccess } from '../utils/alert';
 import { formatDateTime } from '../utils/format';
 import { t, tApi } from '../i18n';
@@ -15,13 +16,14 @@ const ROLE_BADGE = {
   kitchen: 'bg-amber-100 text-amber-800',
 };
 
-const EMPTY = { username: '', password: '', fullName: '', phone: '', role: 'cashier', isActive: true };
+const EMPTY = { username: '', password: '', fullName: '', phone: '', role: 'cashier', branchId: null, isActive: true };
 const MIN_PASSWORD = 8;
 
 export default function UsersPage() {
   const { user: me } = useAuth();
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
+  const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [editing, setEditing] = useState(null); // null = ปิด, EMPTY = เพิ่ม, user = แก้ไข
@@ -31,9 +33,10 @@ export default function UsersPage() {
     setLoading(true);
     setError(null);
     try {
-      const [u, r] = await Promise.all([getUsers(), getRoles()]);
+      const [u, r, b] = await Promise.all([getUsers(), getRoles(), getBranches()]);
       setUsers(u);
       setRoles(r);
+      setBranches(b);
     } catch (err) {
       setError(err.userMessage);
     } finally {
@@ -79,11 +82,12 @@ export default function UsersPage() {
           <EmptyState text={t('ยังไม่มีผู้ใช้')} />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
+            <table className="w-full min-w-[720px] text-sm">
               <thead className="bg-slate-50 text-left text-xs text-slate-500">
                 <tr>
                   <th className="px-4 py-2.5 font-medium">{t('ชื่อผู้ใช้')}</th>
                   <th className="px-4 py-2.5 font-medium">{t('ตำแหน่ง')}</th>
+                  <th className="px-4 py-2.5 font-medium">{t('สาขา')}</th>
                   <th className="px-4 py-2.5 font-medium">{t('เบอร์โทร')}</th>
                   <th className="px-4 py-2.5 font-medium">{t('เข้าสู่ระบบล่าสุด')}</th>
                   <th className="px-4 py-2.5 font-medium">{t('สถานะ')}</th>
@@ -103,6 +107,9 @@ export default function UsersPage() {
                       </td>
                       <td className="px-4 py-3">
                         <span className={`badge ${ROLE_BADGE[u.role] || 'bg-slate-100 text-slate-700'}`}>{tApi(u.roleDisplayName)}</span>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {u.role === 'admin' ? <span className="text-slate-500">{t('ทุกสาขา')}</span> : u.branchName || '-'}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">{u.phone || '-'}</td>
                       <td className="px-4 py-3 whitespace-nowrap text-slate-500">
@@ -153,6 +160,7 @@ export default function UsersPage() {
         <UserForm
           initial={editing}
           roles={roles}
+          branches={branches}
           isMe={editing.id === me.id}
           onClose={() => setEditing(null)}
           onSaved={() => {
@@ -170,7 +178,7 @@ function ErrorBox({ error }) {
   return error ? <div role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-danger">{error}</div> : null;
 }
 
-function UserForm({ initial, roles, isMe, onClose, onSaved }) {
+function UserForm({ initial, roles, branches, isMe, onClose, onSaved }) {
   const isEdit = !!initial.id;
   const [form, setForm] = useState({
     username: initial.username,
@@ -178,8 +186,11 @@ function UserForm({ initial, roles, isMe, onClose, onSaved }) {
     fullName: initial.fullName,
     phone: initial.phone || '',
     role: initial.role,
+    // พนักงานใหม่: ค่าเริ่มต้นเป็นสาขาแรก (มักมีสาขาเดียว)
+    branchId: initial.branchId ?? branches[0]?.id ?? '',
     isActive: initial.isActive ?? true,
   });
+  const isAdminRole = form.role === 'admin';
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
@@ -193,10 +204,16 @@ function UserForm({ initial, roles, isMe, onClose, onSaved }) {
       if (form.password.length < MIN_PASSWORD) return setError(t('รหัสผ่านต้องมีอย่างน้อย {0} ตัวอักษร', [MIN_PASSWORD]));
     }
     if (!form.fullName.trim()) return setError(t('กรุณากรอกชื่อ-นามสกุล'));
+    if (!isAdminRole && !form.branchId) return setError(t('กรุณาเลือกสาขาที่พนักงานประจำ'));
     setSaving(true);
     setError(null);
     try {
-      const profile = { fullName: form.fullName, phone: form.phone, role: form.role };
+      const profile = {
+        fullName: form.fullName,
+        phone: form.phone,
+        role: form.role,
+        branchId: isAdminRole ? null : Number(form.branchId),
+      };
       const res = isEdit
         ? await updateUser(initial.id, { ...profile, isActive: form.isActive })
         : await createUser({ ...profile, username: form.username.trim(), password: form.password });
@@ -274,6 +291,24 @@ function UserForm({ initial, roles, isMe, onClose, onSaved }) {
             ))}
           </select>
           {isMe && <p className="mt-1 text-xs text-slate-500">{t('ไม่สามารถเปลี่ยนตำแหน่งของตัวเองได้')}</p>}
+        </div>
+        <div>
+          <label className="label" htmlFor="user-branch">{t('สาขาที่ประจำ *')}</label>
+          {isAdminRole ? (
+            <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">{t('ผู้ดูแลระบบเห็นและจัดการได้ทุกสาขา')}</p>
+          ) : (
+            <select id="user-branch" className="input" value={form.branchId} onChange={set('branchId')}>
+              {/* สาขาเดิมที่ถูกปิดไปแล้ว ยังต้องแสดงชื่อให้เห็น */}
+              {initial.branchId && !branches.some((b) => b.id === initial.branchId) && (
+                <option value={initial.branchId}>{t('{0} (ปิดใช้งาน)', [initial.branchName])}</option>
+              )}
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         {isEdit && !isMe && (
           <label className="flex items-center gap-2 text-sm">
