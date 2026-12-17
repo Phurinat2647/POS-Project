@@ -87,4 +87,4 @@ function emitOrderEvent(event, order) {
   emitEvent(event, { order }, [branchRoom(order.branchId), ALL_BRANCHES_ROOM]);
 }
 
-module.exports = { initSocket, getIO, emitEvent, emitOrderEvent, branchRoom };
+module.exports = { initSocket, getIO, emitEvent, emitOrderEvent, branchRoom, ALL_BRANCHES_ROOM };

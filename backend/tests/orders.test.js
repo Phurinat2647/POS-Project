@@ -344,7 +344,8 @@ describe('รายงานและ Dashboard นับเฉพาะที�
     assert.equal(dash.body.data.today.paidOrders, Number(expected.bills));
 
     // วัตถุดิบใกล้หมด: lowStockCount = จำนวนทั้งหมด, lowStock แสดงไม่เกิน 10 รายการ
-    const [[{ n }]] = await ctx.pool.query('SELECT COUNT(*) AS n FROM ingredients WHERE is_active = 1 AND quantity <= min_quantity');
+    const [[{ n }]] = await ctx.pool.query(`SELECT COUNT(*) AS n FROM ingredients i LEFT JOIN ingredient_stocks s ON s.ingredient_id = i.id AND s.branch_id = 1
+        WHERE i.is_active = 1 AND COALESCE(s.quantity, 0) <= i.min_quantity`);
     assert.equal(dash.body.data.lowStockCount, Number(n));
     assert.equal(dash.body.data.lowStock.length, Math.min(Number(n), 10));
   });

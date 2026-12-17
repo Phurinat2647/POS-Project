@@ -17,7 +17,7 @@ function toFormData({ categoryId, name, nameEn, description, price, status, imag
   fd.append('nameEn', nameEn || '');
   fd.append('description', description || '');
   fd.append('price', price);
-  fd.append('status', status);
+  if (status) fd.append('status', status); // สถานะของสาขาที่ทำงานอยู่ — โหมดทุกสาขาไม่ส่ง
   if (imageFile) fd.append('image', imageFile);
   if (removeImage) fd.append('removeImage', 'true');
   return fd;

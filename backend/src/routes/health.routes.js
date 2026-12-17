@@ -6,6 +6,7 @@ const EXPECTED_TABLES = [
   'roles', 'branches', 'users', 'categories', 'menus', 'menu_options', 'order_sequences',
   'orders', 'order_items', 'order_item_options', 'payments', 'ingredients',
   'menu_ingredients', 'option_ingredients', 'inventory_transactions', 'settings',
+  'ingredient_stocks', 'menu_branch_sold_out',
 ];
 
 /**

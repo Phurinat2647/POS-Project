@@ -4,7 +4,6 @@ const service = require('../services/menu.service');
 const recipeService = require('../services/recipe.service');
 const menuAvailability = require('../services/menuAvailability.service');
 const { menuImageUrl, removeMenuImage } = require('../config/upload');
-const { emitEvent } = require('../config/socket');
 
 const STATUSES = ['available', 'sold_out'];
 
@@ -16,7 +15,7 @@ function parseBody(body = {}) {
     nameEn: v.optionalString(body.nameEn, 'ชื่อภาษาอังกฤษ', 150),
     description: v.optionalString(body.description, 'คำอธิบาย', 500),
     price: v.money(body.price, 'ราคา'),
-    status: v.oneOf(body.status || 'available', STATUSES, 'สถานะ'),
+    status: body.status ? v.oneOf(body.status, STATUSES, 'สถานะ') : null, // มีผลกับสาขาที่ทำงานอยู่เท่านั้น
   };
 }
 
@@ -34,6 +33,7 @@ async function withUploadedFile(req, work) {
 async function list(req, res) {
   const includeInactive = req.user.role === 'admin' && v.bool(req.query.includeInactive);
   const data = await service.list({
+    branchId: req.branchId,
     categoryId: v.optionalId(req.query.categoryId, 'หมวดหมู่'),
     status: req.query.status ? v.oneOf(req.query.status, STATUSES, 'สถานะ') : null,
     search: v.optionalString(req.query.search, 'คำค้นหา', 100),
@@ -45,6 +45,7 @@ async function list(req, res) {
 
 async function getOne(req, res) {
   const data = await service.getById(v.id(req.params.id), {
+    branchId: req.branchId,
     withOptions: true,
     includeInactive: req.user.role === 'admin',
   });
@@ -52,23 +53,24 @@ async function getOne(req, res) {
 }
 
 async function create(req, res) {
-  const data = await withUploadedFile(req, (imageUrl) => service.create({ ...parseBody(req.body), imageUrl }));
+  const data = await withUploadedFile(req, (imageUrl) => service.create({ ...parseBody(req.body), imageUrl }, req.branchId));
   res.status(201).json({ success: true, data, message: 'เพิ่มเมนูสำเร็จ' });
 }
 
 async function update(req, res) {
   const id = v.id(req.params.id);
   const data = await withUploadedFile(req, (newUrl) =>
-    service.update(id, parseBody(req.body), { newUrl, remove: v.bool(req.body?.removeImage) })
+    service.update(id, parseBody(req.body), { newUrl, remove: v.bool(req.body?.removeImage) }, req.branchId)
   );
-  emitEvent('menu:updated', { menu: data });
+  await menuAvailability.notifyMenu(data.id); // ชื่อ/ราคา/รูปเปลี่ยน — ทุกสาขาได้ข้อมูลพร้อมสถานะของสาขาตัวเอง
   res.json({ success: true, data, message: 'บันทึกเมนูสำเร็จ' });
 }
 
 async function updateStatus(req, res) {
   const status = v.oneOf(req.body?.status, STATUSES, 'สถานะ');
-  const data = await service.updateStatus(v.id(req.params.id), status);
-  emitEvent('menu:updated', { menu: data }); // หน้า POS อัปเดตเมนูที่หมดทันที
+  const data = await service.updateStatus(v.id(req.params.id), status, req.branchId);
+  // หน้า POS ของสาขานั้นอัปเดตเมนูที่หมดทันที (+ admin โหมดทุกสาขา)
+  await menuAvailability.notifyMenuChanges([{ branchId: req.branchId, menuId: data.id }]);
   res.json({ success: true, data, message: status === 'available' ? 'เปิดขายเมนูแล้ว' : 'ตั้งเป็นเมนูหมดแล้ว' });
 }
 
@@ -91,7 +93,7 @@ async function remove(req, res) {
 const MAX_RECIPE_ITEMS = 50;
 
 async function getRecipe(req, res) {
-  res.json({ success: true, data: await recipeService.getRecipe(v.id(req.params.id)) });
+  res.json({ success: true, data: await recipeService.getRecipe(v.id(req.params.id), undefined, req.branchId) });
 }
 
 /**
@@ -101,12 +103,16 @@ async function getRecipe(req, res) {
 async function setRecipe(req, res) {
   const items = parseRecipeItems(req.body?.items);
   const menuId = v.id(req.params.id);
-  const data = await recipeService.setRecipe(menuId, items);
-  const { soldOut } = await menuAvailability.syncAndNotify();
+  const data = await recipeService.setRecipe(menuId, items, req.branchId);
+  const { changes } = await menuAvailability.syncAndNotify();
+  // สาขาที่ทำงานอยู่ (admin ทุกสาขา = สาขาใดก็ได้) ที่เมนูเพิ่งหมดเพราะสูตรใหม่
+  const soldOutHere = changes.some(
+    (c) => c.menuId === menuId && c.soldOut && (req.branchId == null || c.branchId === req.branchId)
+  );
   res.json({
     success: true,
     data,
-    message: soldOut.includes(menuId)
+    message: soldOutHere
       ? 'บันทึกสูตรแล้ว — เมนูถูกตั้งเป็น "หมด" เพราะวัตถุดิบในคลังไม่พอ (รับเข้าวัตถุดิบแล้วจะเปิดขายเอง)'
       : 'บันทึกสูตรอาหารสำเร็จ',
   });

@@ -9,7 +9,7 @@ router.use(authenticate, authorize('admin', 'cashier'));
 router.get(
   '/summary',
   asyncHandler(async (req, res) => {
-    res.json({ success: true, data: await dashboardService.getSummary() });
+    res.json({ success: true, data: await dashboardService.getSummary(req.branchId) });
   })
 );
 

@@ -173,7 +173,7 @@ describe('ตัดสต็อกตามตัวเลือก', () => {
   });
 
   test('ไม่มีวัตถุดิบติดลบ', async () => {
-    const [[{ n }]] = await ctx.pool.query('SELECT COUNT(*) AS n FROM ingredients WHERE quantity < 0');
+    const [[{ n }]] = await ctx.pool.query('SELECT COUNT(*) AS n FROM ingredient_stocks WHERE quantity < 0');
     assert.equal(Number(n), 0);
   });
 });

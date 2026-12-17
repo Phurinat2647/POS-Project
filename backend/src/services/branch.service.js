@@ -119,6 +119,8 @@ async function remove(id) {
     await assertNoStaff(conn, id, { activeOnly: false });
     const [[{ n }]] = await conn.query('SELECT COUNT(*) AS n FROM orders WHERE branch_id = ?', [id]);
     if (Number(n) > 0) throw ApiError.conflict('สาขานี้มีประวัติออเดอร์แล้ว ลบไม่ได้ — ให้ปิดใช้งานแทน');
+    const [[{ tx }]] = await conn.query('SELECT COUNT(*) AS tx FROM inventory_transactions WHERE branch_id = ?', [id]);
+    if (Number(tx) > 0) throw ApiError.conflict('สาขานี้มีประวัติสต็อกวัตถุดิบแล้ว ลบไม่ได้ — ให้ปิดใช้งานแทน');
     await conn.query('DELETE FROM branches WHERE id = ?', [id]);
   });
 }

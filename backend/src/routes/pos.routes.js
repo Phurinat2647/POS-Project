@@ -9,7 +9,7 @@ router.use(authenticate, authorize('admin', 'cashier'));
 router.get(
   '/catalog',
   asyncHandler(async (req, res) => {
-    res.json({ success: true, data: await posService.getCatalog() });
+    res.json({ success: true, data: await posService.getCatalog(req.branchId) });
   })
 );
 

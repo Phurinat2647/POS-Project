@@ -19,7 +19,7 @@ function lastDays(today, n) {
  * สรุปข้อมูลหน้า Dashboard — ยอดขายนับจากออเดอร์ที่ชำระแล้ว (payment_status = 'paid') ตาม paid_at
  * ข้อมูลเมนูขายดีอ่านจาก snapshot ใน order_items (ไม่ join ไปที่ menus)
  */
-async function getSummary() {
+async function getSummary(branchId = null) {
   const [[{ today }]] = await pool.query("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today");
 
   const [[sales]] = await pool.query(
@@ -69,26 +69,35 @@ async function getSummary() {
     [TREND_DAYS - 1]
   );
 
-  const [[menuStats]] = await pool.query(
-    `SELECT
-        COUNT(*) AS total,
-        COUNT(CASE WHEN m.status = 'available' THEN 1 END) AS available,
-        COUNT(CASE WHEN m.status = 'sold_out' THEN 1 END) AS sold_out,
-        (SELECT COUNT(*) FROM categories WHERE is_active = 1) AS categories
-       FROM menus m JOIN categories c ON c.id = m.category_id
-      WHERE m.is_active = 1 AND c.is_active = 1`
-  );
+  // สถานะเมนู/วัตถุดิบใกล้หมด (Phase 9.3): ของสาขาที่ทำงานอยู่ — admin ทุกสาขา = นับแยกทุกสาขาที่เปิดใช้งาน
+  // (ยอดขาย/ออเดอร์ยังรวมทุกสาขา — แยกใน Phase 9.5)
+  const menus = await require('./menu.service').list({ branchId });
+  const activeCategories = await pool.query('SELECT id FROM categories WHERE is_active = 1');
+  const activeCatIds = new Set(activeCategories[0].map((c) => c.id));
+  const sellable = menus.filter((m) => activeCatIds.has(m.categoryId));
+  const menuStats = {
+    total: sellable.length,
+    // ทุกสาขา: เมนูที่หมดอย่างน้อย 1 สาขา นับเป็น "หมด"
+    sold_out: sellable.filter((m) => (branchId == null ? m.soldOutBranches?.length > 0 : m.status === 'sold_out')).length,
+    categories: activeCatIds.size,
+  };
+  menuStats.available = menuStats.total - menuStats.sold_out;
 
+  const branchFilter = branchId != null ? 'AND b.id = ?' : '';
+  const lowStockFrom = `
+       FROM ingredients i
+       JOIN branches b ON b.is_active = 1 ${branchFilter}
+       LEFT JOIN ingredient_stocks s ON s.ingredient_id = i.id AND s.branch_id = b.id
+      WHERE i.is_active = 1 AND COALESCE(s.quantity, 0) <= i.min_quantity`;
+  const lowParams = branchId != null ? [branchId] : [];
   const [lowStock] = await pool.query(
-    `SELECT id, name, unit, quantity, min_quantity
-       FROM ingredients
-      WHERE is_active = 1 AND quantity <= min_quantity
-      ORDER BY (quantity / NULLIF(min_quantity, 0)), name
-      LIMIT 10`
+    `SELECT i.id, i.name, i.unit, COALESCE(s.quantity, 0) AS quantity, i.min_quantity, b.id AS branch_id, b.name AS branch_name
+       ${lowStockFrom}
+      ORDER BY (COALESCE(s.quantity, 0) / NULLIF(i.min_quantity, 0)), i.name, b.id
+      LIMIT 10`,
+    lowParams
   );
-  const [[{ n: lowStockCount }]] = await pool.query(
-    'SELECT COUNT(*) AS n FROM ingredients WHERE is_active = 1 AND quantity <= min_quantity'
-  );
+  const [[{ n: lowStockCount }]] = await pool.query(`SELECT COUNT(*) AS n ${lowStockFrom}`, lowParams);
 
   const [recentOrders] = await pool.query(
     `SELECT id, order_no, order_type, table_no, status, payment_status, total, created_at
@@ -125,6 +134,8 @@ async function getSummary() {
       unit: r.unit,
       quantity: r.quantity,
       minQuantity: r.min_quantity,
+      branchId: r.branch_id,
+      branchName: r.branch_name,
     })),
     lowStockCount: Number(lowStockCount), // ทั้งหมด (lowStock แสดงแค่ 10 รายการแรก)
     recentOrders: recentOrders.map((r) => ({

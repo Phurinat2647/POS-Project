@@ -231,14 +231,15 @@ const optionAppliesTo = (opt, menu) =>
  * - ตัวเลือกต้องเปิดใช้งานและใช้กับเมนูนั้นได้
  * - ขนาด (size) เลือกได้ 1 อย่าง — ถ้าไม่เลือกจะใช้ค่าเริ่มต้น (is_default)
  */
-async function priceItems(conn, items) {
+async function priceItems(conn, items, branchId) {
   const menuIds = [...new Set(items.map((i) => i.menuId))];
   const [menuRows] = await conn.query(
-    `SELECT m.id, m.name, m.name_en, m.price, m.status, m.is_active, m.category_id,
+    `SELECT m.id, m.name, m.name_en, m.price, (so.menu_id IS NOT NULL) AS sold_out, m.is_active, m.category_id,
             c.name AS category_name, c.is_active AS category_active
        FROM menus m JOIN categories c ON c.id = m.category_id
+       LEFT JOIN menu_branch_sold_out so ON so.menu_id = m.id AND so.branch_id = ?
       WHERE m.id IN (?)`,
-    [menuIds]
+    [branchId, menuIds]
   );
   const menus = new Map(menuRows.map((m) => [m.id, m]));
   const categoryIds = [...new Set(menuRows.map((m) => m.category_id))];
@@ -257,7 +258,7 @@ async function priceItems(conn, items) {
     const label = `รายการที่ ${index + 1}`;
     if (!menu || !menu.is_active) throw ApiError.badRequest(`${label}: ไม่พบเมนูที่เลือก`);
     if (!menu.category_active) throw ApiError.badRequest(`เมนู "${menu.name}" อยู่ในหมวดหมู่ที่ปิดใช้งาน`);
-    if (menu.status !== 'available') throw ApiError.badRequest(`เมนู "${menu.name}" หมดแล้ว`);
+    if (menu.sold_out) throw ApiError.badRequest(`เมนู "${menu.name}" หมดแล้ว`); // หมดในสาขานี้ (Phase 9.3)
 
     const applicable = optionRows.filter((o) => optionAppliesTo(o, menu));
     const chosen = item.optionIds.map((optId) => {
@@ -319,7 +320,7 @@ async function nextOrderNo(conn, branchId) {
 async function create(data, cashierId, branchId) {
   requireBranch(branchId);
   return withTransaction(async (conn) => {
-    const lines = await priceItems(conn, data.items);
+    const lines = await priceItems(conn, data.items, branchId);
     const subtotalSatang = lines.reduce((sum, l) => sum + l.lineSatang, 0);
     const discountSatang = 0; // ส่วนลดใส่ตอนชำระเงิน (payment.service)
     const totalSatang = subtotalSatang - discountSatang;
@@ -371,6 +372,7 @@ async function create(data, cashierId, branchId) {
     // ตัดสต็อกตามสูตร — วัตถุดิบไม่พอจะโยน 409 และ rollback ทั้งออเดอร์ (ยอดไม่ติดลบ)
     // คืนรายการที่ถึงจุดเตือนไปแจ้งพนักงาน
     const stockWarnings = await inventoryService.deductForOrder(conn, {
+      branchId, // ตัดจากคลังของสาขาที่ขาย
       orderId,
       orderNo,
       lines: lines.map((l) => ({
@@ -401,7 +403,7 @@ async function updateStatus(id, nextStatus, user, branchId = null) {
   const scope = branchClause(branchId, 'orders');
   return withTransaction(async (conn) => {
     const [[row]] = await conn.query(
-      `SELECT id, order_no, status, payment_status FROM orders WHERE id = ? AND ${scope.sql} FOR UPDATE`,
+      `SELECT id, branch_id, order_no, status, payment_status FROM orders WHERE id = ? AND ${scope.sql} FOR UPDATE`,
       [id, ...scope.params]
     );
     if (!row) throw ApiError.notFound('ไม่พบออเดอร์');
@@ -427,7 +429,12 @@ async function updateStatus(id, nextStatus, user, branchId = null) {
     await conn.query(`UPDATE orders SET status = ?, ${timeColumn} = NOW() WHERE id = ?`, [nextStatus, id]);
     if (nextStatus === 'delivered') await conn.query('UPDATE orders SET delivered_by = ? WHERE id = ?', [user.id, id]);
     if (nextStatus === 'cancelled') {
-      await inventoryService.restockForOrder(conn, { orderId: id, orderNo: row.order_no, userId: user.id });
+      await inventoryService.restockForOrder(conn, {
+        branchId: row.branch_id,
+        orderId: id,
+        orderNo: row.order_no,
+        userId: user.id,
+      });
     }
     return getById(id, conn);
   });

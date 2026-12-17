@@ -24,7 +24,7 @@ Food POS Management System — ระบบ POS ร้านอาหารต�
 | 6 | จัดการผู้ใช้, สูตรอาหาร + ตัดสต็อกอัตโนมัติ, รายงาน PDF | ✅ เสร็จ |
 | 7 | Security, Backup อัตโนมัติ, Deploy | 🚧 Deploy เดโม (Render + Aiven) เสร็จ — เหลือ Security, Backup |
 | 8 | UAT, คู่มือผู้ใช้/ติดตั้ง/API, สไลด์พรีเซนต์ | ⏳ |
-| 9 | หลายสาขา (3 สาขา): 9.1 สาขา+ผูกพนักงาน → 9.2 ออเดอร์/Real-time แยกสาขา → 9.3 สต็อกแยกสาขา → 9.4 ตั้งค่า/เอกสารต่อสาขา → 9.5 รายงานตามสาขา → 9.6 ทดสอบ+deploy | 🚧 9.1–9.2 เสร็จ — ถัดไป 9.3 |
+| 9 | หลายสาขา (3 สาขา): 9.1 สาขา+ผูกพนักงาน → 9.2 ออเดอร์/Real-time แยกสาขา → 9.3 สต็อกแยกสาขา → 9.4 ตั้งค่า/เอกสารต่อสาขา → 9.5 รายงานตามสาขา → 9.6 ทดสอบ+deploy | 🚧 9.1–9.3 เสร็จ — ถัดไป 9.4 |
 | 10 | Delivery (ไม่เชื่อมแอปภายนอก) — รอคุยรายละเอียดกับผู้ใช้หลัง Phase 9 | ⏳ |
 
 ลำดับที่ตกลงกัน: Phase 9 → 10 แล้วค่อยกลับไปทำ Security/Backup (7) และ UAT (8)
@@ -118,12 +118,19 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
   ตอนชำระ `vat = round((subtotal - discount) × rate%)` สตางค์, `total = subtotal - discount + vat`, เก็บ snapshot `orders.vat_rate/vat_amount`
   (ใบเสร็จเก่าไม่เปลี่ยนเมื่อแก้ค่าภายหลัง); ยอดขายสุทธิ/Dashboard = `orders.total` (รวม VAT), รายเมนู/หมวดไม่รวม VAT;
   สูตรฝั่ง frontend (`PaymentModal.vatSatang`) ต้องตรงกับ `payment.service.vatSatang`
-- **สต็อก** — เปลี่ยน `ingredients.quantity` ผ่าน `inventory.service` เท่านั้น (FOR UPDATE, คำนวณหน่วย 1/1000) และบันทึก `inventory_transactions` ทุกครั้ง
+- **สต็อก (แยกสาขา — Phase 9.3)** — ยอดอยู่ที่ `ingredient_stocks (branch_id, ingredient_id, quantity)` (ไม่มีแถว = 0; `ingredients` ใช้ร่วมกันทุกสาขา: ชื่อ/หน่วย/`min_quantity`/ต้นทุน)
+  เปลี่ยนยอดผ่าน `inventory.service` เท่านั้น (`ensureStockRows` แล้ว FOR UPDATE แถวของสาขา, คำนวณหน่วย 1/1000) และบันทึก `inventory_transactions` (มี `branch_id`) ทุกครั้ง;
+  ใช้ `req.branchId`: พนักงาน = สาขาตัวเอง, admin ทุกสาขา = `list`/`getById` คืนยอดรวม + `stocks` รายสาขา, ทำรายการ/ใส่ยอดเริ่มต้นไม่ได้ (400 `requireBranch`); ประวัติกรองตามสาขา (ทุกสาขาแสดง `branchName`);
+  ลบสาขาที่มีประวัติสต็อกไม่ได้ (409); ไม่มีการโอนวัตถุดิบข้ามสาขา
   - ทำเอง: `addTransaction` — `out` ห้ามเกินคงเหลือ, `adjust` รับยอดที่นับได้ (`newBalance`) แล้วบันทึก `quantity = |ส่วนต่าง|`
-  - อัตโนมัติ (ผู้ใช้เลือก): `deductForOrder` ตัดตามสูตร `menu_ingredients` × จำนวน **ตอนสร้างออเดอร์** ใน transaction เดียวกัน (type `out`, มี `order_id`)
-    **ยอดห้ามติดลบ** (CHECK `chk_ingredients_stock`) — วัตถุดิบไม่พอ → 409 ทั้งใบ (`err.stockShortage`, `details` = รายการที่ขาด) rollback ทั้งออเดอร์; ข้ามวัตถุดิบที่ปิดใช้งาน; คืน `stockWarnings` (≤ ขั้นต่ำ) ให้ POS แจ้งเตือน
-  - **เมนูหมดอัตโนมัติ** `menuAvailability.service`: `sync()` ตั้งเมนูที่วัตถุดิบไม่พอทำ 1 จานเป็น `sold_out` + `menus.auto_sold_out=1` และเปิดขายคืนเมื่อพอ (เฉพาะ auto — ที่ผู้ใช้ตั้งหมดเองไม่แตะ)
-    controller เรียก `syncAndNotify()` (ส่ง `menu:updated`) หลังทุกการเปลี่ยนยอด/สูตร/สถานะวัตถุดิบ รวมถึงตอนออเดอร์ถูกปฏิเสธเพราะวัตถุดิบไม่พอ; ตั้งเมนูเป็นพร้อมขายเองตอนวัตถุดิบไม่พอ → 400
+  - อัตโนมัติ (ผู้ใช้เลือก): `deductForOrder` ตัดจากคลังของ **สาขาของออเดอร์** ตามสูตร `menu_ingredients` × จำนวน **ตอนสร้างออเดอร์** ใน transaction เดียวกัน (type `out`, มี `order_id`)
+    **ยอดห้ามติดลบ** (CHECK `chk_ingredient_stocks_qty`) — วัตถุดิบไม่พอ → 409 ทั้งใบ (`err.stockShortage`, `details` = รายการที่ขาด) rollback ทั้งออเดอร์; ข้ามวัตถุดิบที่ปิดใช้งาน; คืน `stockWarnings` (≤ ขั้นต่ำ) ให้ POS แจ้งเตือน
+  - **เมนูหมดแยกสาขา** — ตาราง `menu_branch_sold_out (branch_id, menu_id, is_auto)` (ไม่มีแถว = พร้อมขาย; `menus` ไม่มีคอลัมน์สถานะแล้ว);
+    `menu.service`/`pos.service` คืน `status`/`autoSoldOut` ของ `req.branchId` — admin ทุกสาขา: `status` = sold_out เมื่อหมดทุกสาขาที่เปิด + `soldOutBranches`;
+    `PATCH /menus/:id/status` และ `status` ในฟอร์มเมนูมีผลกับสาขาที่ทำงานเท่านั้น (ทุกสาขา → 400 / ไม่แตะสถานะ); `order.service.priceItems` เช็กหมดในสาขาที่ขาย
+  - **เมนูหมดอัตโนมัติ** `menuAvailability.service`: `sync()` วนทุกสาขาที่เปิด ตั้งเมนูที่วัตถุดิบ **ของสาขานั้น** ไม่พอทำ 1 จานเป็นหมด (`is_auto=1`) และลบแถวเมื่อพอ (เฉพาะ auto — ที่ผู้ใช้ตั้งหมดเองไม่แตะ) คืน `changes` [{branchId, menuId, soldOut}];
+    สาขาใหม่ยังไม่มีวัตถุดิบ → เมนูที่มีสูตรหมดจนกว่าจะรับเข้า (สร้าง/แก้สาขาเรียก sync);
+    controller เรียก `syncAndNotify()` (ส่ง `menu:updated` ห้อง `branch:<id>` ด้วยสถานะของสาขา + `branch:all` ด้วยสถานะรวม — `notifyMenuChanges`/`notifyMenu`) หลังทุกการเปลี่ยนยอด/สูตร/สถานะวัตถุดิบ รวมถึงตอนออเดอร์ถูกปฏิเสธเพราะวัตถุดิบไม่พอ; ตั้งเมนูเป็นพร้อมขายเองตอนวัตถุดิบไม่พอ → 400
     `restockForOrder` คืนตามรายการที่ตัดจริงของออเดอร์นั้น (ไม่ใช่สูตรปัจจุบัน) เมื่อ **ยกเลิก**; ล็อกวัตถุดิบเรียงตาม id กัน deadlock
   - **ตัวเลือกตัดสต็อกด้วย** (`inventory.service.lineUsage`): ต่อจาน = สูตรเมนู × (100 + Σ`menu_options.recipe_extra_percent`)/100 (เช่น พิเศษ = 50)
     + วัตถุดิบของตัวเลือก `option_ingredients` (เช่น ไข่ดาว = ไข่ไก่ 1) แล้วคูณจำนวนจาน — รวมขนาดค่าเริ่มต้นที่ระบบเลือกให้;
@@ -138,7 +145,7 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
 - **ออเดอร์แยกสาขา (Phase 9.2)** — `orders.branch_id` NOT NULL, เลขออเดอร์นับต่อสาขา (`order_sequences` PK `(branch_id, seq_date)`, `UNIQUE(branch_id, order_no)` — เลขเดียวกันได้ระหว่างสาขา);
   สร้างออเดอร์ใช้ `req.branchId` (admin ทุกสาขา → 400 `requireBranch`, POS แสดงแถบเตือน); ทุก query ใน `order.service`/`payment.service` รับ `branchId` แล้วกรองด้วย `branchClause`
   — ออเดอร์สาขาอื่น = 404 (ดู/รายการ/คิวครัว/lookup/สถานะ/ชำระ/ใบเสร็จ), admin ทุกสาขาเห็นทั้งหมด + ป้ายชื่อสาขา `components/OrderBranch.jsx`; ลบสาขาที่มีออเดอร์ไม่ได้ (409)
-  ยังไม่แยกสาขา: Dashboard/รายงาน (9.5), สต็อก (9.3), ตั้งค่าร้าน/หัวใบเสร็จ (9.4)
+  ยังไม่แยกสาขา: ยอดขาย/ออเดอร์ใน Dashboard และรายงาน (9.5 — Dashboard แยกแค่วัตถุดิบใกล้หมด/เมนูหมดตาม `req.branchId`), ตั้งค่าร้าน/หัวใบเสร็จ (9.4)
 - **ผู้ใช้** (`user.service.js`, admin เท่านั้น) — ห้ามแก้ role/ปิด/ลบ/รีเซ็ตรหัส ของตัวเอง, ต้องเหลือ admin ที่ active ≥ 1 (ล็อก FOR UPDATE),
   username เก็บตัวพิมพ์เล็ก a-z0-9._- ; `authenticate` โหลดผู้ใช้จาก DB ทุก request จึงปิดใช้งาน/เปลี่ยน role มีผลทันที
 - **รายงาน/Dashboard** นับเฉพาะ `payment_status='paid'` ตาม `paid_at`
@@ -150,10 +157,10 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
 ## ฐานข้อมูล
 
 - ฐานข้อมูลเดียว `food_pos`, `utf8mb4_unicode_ci`, InnoDB, timezone `+07:00` (ตั้งทั้ง pool และ session)
-- 16 ตาราง (orders/order_sequences มี `branch_id`): roles, branches, users, categories, menus, menu_options, order_sequences, orders, order_items, order_item_options, payments, ingredients, inventory_transactions, menu_ingredients, option_ingredients, settings
+- 18 ตาราง (orders/order_sequences/inventory_transactions มี `branch_id`): roles, branches, users, categories, menus, menu_branch_sold_out, menu_options, order_sequences, orders, order_items, order_item_options, payments, ingredients, ingredient_stocks, inventory_transactions, menu_ingredients, option_ingredients, settings
 - `menu_options` ผูกได้ 3 ระดับ: `menu_id` (เมนูเดียว) / `category_id` (ทั้งหมวด) / ทั้งคู่ NULL (ทุกเมนู) — ห้ามกำหนดทั้งสองค่าพร้อมกัน (ตรวจที่ API ด้วย `scope` — ไม่มี CHECK เพราะ MySQL 8 ห้าม CHECK บนคอลัมน์ FK ที่มี CASCADE)
   `option_type`: `size` เลือกได้ 1 อย่าง (มี `is_default`), `topping` เลือกได้หลายอย่าง
-- สถานะ: `orders.status` = pending/preparing/completed/delivered/cancelled, `orders.payment_status` = unpaid/paid, `menus.status` = available/sold_out
+- สถานะ: `orders.status` = pending/preparing/completed/delivered/cancelled, `orders.payment_status` = unpaid/paid, เมนูหมด = แถวใน `menu_branch_sold_out` (API ยังคืน `status` = available/sold_out)
 - `inventory_transactions.type` = in/out/adjust, `quantity` เป็นค่าบวกเสมอ, บันทึก `balance_after` ทุกครั้ง (ไม่ติดลบ), `order_id` = รายการอัตโนมัติจากออเดอร์
 - ถ้าแก้ schema ต้องแก้ทั้ง `schema.sql`, `seed.sql` (ถ้ากระทบ), และ `EXPECTED_TABLES` ใน `routes/health.routes.js`
 - ต้องรองรับทั้ง MariaDB 10.4 และ MySQL 8 — หลีกเลี่ยงฟีเจอร์ที่มีแค่ฝั่งเดียว
