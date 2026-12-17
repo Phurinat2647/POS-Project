@@ -1,4 +1,5 @@
 const v = require('../utils/validate');
+const { promptpayId, vatRate } = require('../utils/shopFields');
 const service = require('../services/branch.service');
 const menuAvailability = require('../services/menuAvailability.service');
 
@@ -7,6 +8,10 @@ function parseBody(body = {}) {
     name: v.requiredString(body.name, 'ชื่อสาขา', 100),
     address: v.optionalString(body.address, 'ที่อยู่', 255),
     phone: v.optionalString(body.phone, 'เบอร์โทร', 20),
+    // ค่าเฉพาะสาขา (Phase 9.4): ว่าง/null = ใช้ค่าของร้าน
+    promptpayId: promptpayId(body.promptpayId) || null,
+    vatEnabled: body.vatEnabled == null || body.vatEnabled === '' ? null : v.bool(body.vatEnabled),
+    vatRate: body.vatRate == null || body.vatRate === '' ? null : vatRate(body.vatRate),
     isActive: v.bool(body.isActive, true),
   };
 }

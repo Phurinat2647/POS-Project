@@ -12,6 +12,10 @@ const toBranch = (r) => ({
   name: r.name,
   address: r.address,
   phone: r.phone,
+  // ค่าเฉพาะสาขา (Phase 9.4) — null = ใช้ค่าของร้าน
+  promptpayId: r.promptpay_id ?? null,
+  vatEnabled: r.vat_enabled == null ? null : !!r.vat_enabled,
+  vatRate: r.vat_rate ?? null,
   isActive: !!r.is_active,
   userCount: Number(r.user_count || 0),
   createdAt: r.created_at,
@@ -78,20 +82,22 @@ async function assertNoStaff(conn, id, { activeOnly }) {
   }
 }
 
-/** data: { name, address, phone } */
+/** vatEnabled: true/false/null (null = ใช้ค่าของร้าน) */
+const vatFlag = (v) => (v == null ? null : v ? 1 : 0);
+
+/** data: { name, address, phone, promptpayId, vatEnabled, vatRate } */
 async function create(data) {
   return withTransaction(async (conn) => {
     await assertNameAvailable(conn, data.name);
-    const [r] = await conn.query('INSERT INTO branches (name, address, phone) VALUES (?, ?, ?)', [
-      data.name,
-      data.address,
-      data.phone,
-    ]);
+    const [r] = await conn.query(
+      'INSERT INTO branches (name, address, phone, promptpay_id, vat_enabled, vat_rate) VALUES (?, ?, ?, ?, ?, ?)',
+      [data.name, data.address, data.phone, data.promptpayId ?? null, vatFlag(data.vatEnabled), data.vatRate ?? null]
+    );
     return getById(r.insertId, conn);
   });
 }
 
-/** data: { name, address, phone, isActive } */
+/** data: { name, address, phone, promptpayId, vatEnabled, vatRate, isActive } */
 async function update(id, data) {
   return withTransaction(async (conn) => {
     const current = await getById(id, conn);
@@ -100,13 +106,20 @@ async function update(id, data) {
       await assertKeepsAnActiveBranch(conn, id);
       await assertNoStaff(conn, id, { activeOnly: true });
     }
-    await conn.query('UPDATE branches SET name = ?, address = ?, phone = ?, is_active = ? WHERE id = ?', [
-      data.name,
-      data.address,
-      data.phone,
-      data.isActive ? 1 : 0,
-      id,
-    ]);
+    await conn.query(
+      `UPDATE branches SET name = ?, address = ?, phone = ?, promptpay_id = ?, vat_enabled = ?, vat_rate = ?, is_active = ?
+        WHERE id = ?`,
+      [
+        data.name,
+        data.address,
+        data.phone,
+        data.promptpayId ?? null,
+        vatFlag(data.vatEnabled),
+        data.vatRate ?? null,
+        data.isActive ? 1 : 0,
+        id,
+      ]
+    );
     return getById(id, conn);
   });
 }

@@ -182,6 +182,11 @@ export default function ReceiptPage() {
         >
           <header className="text-center">
             <h1 className="text-[17px] leading-tight font-bold">{shop.shopName}</h1>
+            {shop.branchName && (
+              <p className="font-semibold">
+                {/^สาขา/.test(shop.branchName) ? shop.branchName : `${t('สาขา')} ${shop.branchName}`}
+              </p>
+            )}
             {shop.shopAddress && <p>{shop.shopAddress}</p>}
             {shop.shopPhone && <p>{t('โทร')} {shop.shopPhone}</p>}
             {shop.taxId && <p>{t('เลขประจำตัวผู้เสียภาษี')} {shop.taxId}</p>}

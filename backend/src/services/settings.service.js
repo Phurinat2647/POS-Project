@@ -55,4 +55,29 @@ async function update(data) {
   return getAll();
 }
 
-module.exports = { getAll, update, KEYS, DEFAULT_VAT_RATE };
+/**
+ * ค่าที่ใช้จริงของสาขา (Phase 9.4): ค่าของร้าน + ทับด้วยค่าของสาขาที่ตั้งไว้
+ * - shopAddress/shopPhone: ที่อยู่/เบอร์ของสาขา (ว่าง = ของร้าน)
+ * - promptpayId / vatEnabled / vatRate: ของสาขา (NULL = ของร้าน)
+ * - branchId / branchName: แสดงบนใบเสร็จ — branchId = null (admin ทุกสาขา) = ค่าของร้าน
+ */
+async function getForBranch(branchId, conn = pool) {
+  const shop = await getAll(conn);
+  if (branchId == null) return { ...shop, branchId: null, branchName: null };
+  const [[b]] = await conn.query('SELECT id, name, address, phone, promptpay_id, vat_enabled, vat_rate FROM branches WHERE id = ?', [
+    branchId,
+  ]);
+  if (!b) return { ...shop, branchId: null, branchName: null };
+  return {
+    ...shop,
+    shopAddress: b.address || shop.shopAddress,
+    shopPhone: b.phone || shop.shopPhone,
+    promptpayId: b.promptpay_id ?? shop.promptpayId,
+    vatEnabled: b.vat_enabled == null ? shop.vatEnabled : !!b.vat_enabled,
+    vatRate: b.vat_rate ?? shop.vatRate,
+    branchId: b.id,
+    branchName: b.name,
+  };
+}
+
+module.exports = { getAll, getForBranch, update, KEYS, DEFAULT_VAT_RATE };

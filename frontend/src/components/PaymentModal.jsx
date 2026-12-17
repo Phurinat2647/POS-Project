@@ -69,7 +69,7 @@ export default function PaymentModal({ order, onClose, onPaid }) {
 
   useEffect(() => {
     let cancelled = false;
-    getSettings()
+    getSettings(order.branchId ? { branchId: order.branchId } : {}) // PromptPay/VAT ของสาขาของออเดอร์ (Phase 9.4)
       .then((s) => {
         if (cancelled) return;
         setPromptpayId(s.promptpayId || '');

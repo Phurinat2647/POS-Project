@@ -459,6 +459,34 @@ const MIGRATIONS = [
       console.log(`  สถานะเมนูตามวัตถุดิบ: ตั้งเป็นหมด ${n(true)}, เปิดขายคืน ${n(false)} (นับรายสาขา)`);
     },
   },
+  {
+    name: 'Phase 9.4 ตั้งค่าต่อสาขา: branches.promptpay_id / vat_enabled / vat_rate (NULL = ใช้ค่าของร้าน)',
+    async run() {
+      if (!(await columnExists('branches', 'promptpay_id'))) {
+        await pool.query(
+          "ALTER TABLE \`branches\` ADD COLUMN \`promptpay_id\` VARCHAR(20) NULL COMMENT 'PromptPay ของสาขา (NULL = ใช้ของร้าน)' AFTER \`phone\`"
+        );
+        console.log('  + เพิ่ม branches.promptpay_id');
+      }
+      if (!(await columnExists('branches', 'vat_enabled'))) {
+        await pool.query(
+          "ALTER TABLE \`branches\` ADD COLUMN \`vat_enabled\` TINYINT(1) NULL COMMENT 'VAT ของสาขา 1/0 (NULL = ใช้ค่าของร้าน)' AFTER \`promptpay_id\`"
+        );
+        console.log('  + เพิ่ม branches.vat_enabled');
+      }
+      if (!(await columnExists('branches', 'vat_rate'))) {
+        await pool.query(
+          "ALTER TABLE \`branches\` ADD COLUMN \`vat_rate\` DECIMAL(5,2) NULL COMMENT 'อัตรา VAT ของสาขา (NULL = ใช้ค่าของร้าน)' AFTER \`vat_enabled\`"
+        );
+        console.log('  + เพิ่ม branches.vat_rate');
+      }
+      if (!(await checkExists('branches', 'chk_branches_vat_rate'))) {
+        await pool.query(
+          'ALTER TABLE \`branches\` ADD CONSTRAINT \`chk_branches_vat_rate\` CHECK (\`vat_rate\` IS NULL OR (\`vat_rate\` > 0 AND \`vat_rate\` <= 30))'
+        );
+      }
+    },
+  },
 ];
 
 (async () => {

@@ -31,7 +31,7 @@ export default function ReportPrintPage() {
       setError(t('ไม่ได้ระบุช่วงวันที่'));
       return;
     }
-    Promise.all([getSalesReport({ from, to }), getSettings()])
+    Promise.all([getSalesReport({ from, to }), getSettings({ scope: 'shop' })])
       .then(([report, shop]) => setData({ report, shop }))
       .catch((err) => setError(err.userMessage));
   }, [from, to]);
