@@ -87,13 +87,13 @@ export default function DashboardPage() {
           <ErrorState message={error} onRetry={load} />
         </div>
       ) : (
-        <DashboardContent data={data} isAdmin={user.role === 'admin'} />
+        <DashboardContent data={data} isAdmin={user.role === 'admin'} allBranches={user.currentBranchId == null} />
       )}
     </div>
   );
 }
 
-function DashboardContent({ data, isAdmin }) {
+function DashboardContent({ data, isAdmin, allBranches }) {
   const { today, menus } = data;
   const diff = today.sales - today.yesterdaySales;
 
@@ -143,7 +143,7 @@ function DashboardContent({ data, isAdmin }) {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <RecentOrdersCard orders={data.recentOrders} unpaid={today.unpaid} />
-        <LowStockCard items={data.lowStock} total={data.lowStockCount} isAdmin={isAdmin} />
+        <LowStockCard items={data.lowStock} total={data.lowStockCount} isAdmin={isAdmin} showBranch={allBranches} />
       </div>
     </div>
   );
@@ -336,7 +336,7 @@ function RecentOrdersCard({ orders, unpaid }) {
 }
 
 /** วัตถุดิบที่คงเหลือ <= ขั้นต่ำ — ไม่มี: แจ้งว่ายังไม่มี, มี: แสดงรายการ (สูงสุด 10) + จำนวนที่เหลือ */
-function LowStockCard({ items, total = items.length, isAdmin }) {
+function LowStockCard({ items, total = items.length, isAdmin, showBranch }) {
   const more = total - items.length;
   return (
     <div className="card p-4">
@@ -353,9 +353,12 @@ function LowStockCard({ items, total = items.length, isAdmin }) {
       ) : (
         <ul className="divide-y divide-slate-100">
           {items.map((i) => (
-            <li key={i.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+            <li key={`${i.branchId}-${i.id}`} className="flex items-center justify-between gap-2 py-2 text-sm">
               <span className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate">{i.name}</span>
+                <span className="min-w-0">
+                  <span className="block truncate">{i.name}</span>
+                  {showBranch && i.branchName && <span className="block truncate text-xs text-sky-700">{i.branchName}</span>}
+                </span>
                 {i.quantity <= 0 && <span className="badge shrink-0 bg-red-100 text-red-700">{t('หมด#stock')}</span>}
               </span>
               <span className="shrink-0 tabular-nums">

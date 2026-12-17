@@ -4,7 +4,7 @@ const ApiError = require('../utils/ApiError');
 /**
  * คลังวัตถุดิบ
  * - ปริมาณคำนวณเป็นหน่วย 1/1000 (integer) เพื่อเลี่ยงปัญหาทศนิยม (คอลัมน์ DECIMAL(12,3))
- * - การเปลี่ยนยอดทุกครั้งทำผ่าน inventory_transactions ใน transaction เดียวกับการอัปเดต ingredients
+ * - ยอดคงเหลือแยกสาขา (ingredient_stocks) — การเปลี่ยนยอดทุกครั้งบันทึก inventory_transactions (มี branch_id) ใน transaction เดียวกัน
  *   quantity เป็นค่าบวกเสมอ, balance_after = ยอดหลังทำรายการ
  * - ตัดสต็อกอัตโนมัติตามสูตร (menu_ingredients) เมื่อสร้างออเดอร์ และคืนเมื่อยกเลิก — รายการมี order_id
  *   ยอดห้ามติดลบ: วัตถุดิบไม่พอ -> ปฏิเสธออเดอร์ทั้งใบ (409) และเมนูที่ทำไม่ได้ถูกตั้งเป็น "หมด" (menuAvailability.service)
@@ -14,6 +14,16 @@ const toMilli = (v) => Math.round(Number(v || 0) * 1000);
 const fromMilli = (m) => Math.round(m) / 1000;
 
 const TYPE_LABEL = { in: 'รับเข้า', out: 'เบิกออก', adjust: 'ปรับยอด' };
+
+/**
+ * ยอดคงเหลือแยกสาขา (Phase 9.3) — ingredient_stocks (ไม่มีแถว = 0)
+ * branchId = สาขาที่ทำงาน (req.branchId); null = admin โหมดทุกสาขา: quantity = ยอดรวมทุกสาขาที่เปิดใช้งาน
+ * และ stocks = ยอดของแต่ละสาขา (isLow = มีสาขาใดถึงจุดเตือน) — รับเข้า/เบิก/ปรับยอดต้องเลือกสาขาก่อน
+ */
+function requireBranch(branchId, action = 'ทำรายการสต็อก') {
+  if (branchId == null) throw ApiError.badRequest(`กรุณาเลือกสาขาที่ Topbar ก่อน${action} (ยอดวัตถุดิบแยกตามสาขา)`);
+  return branchId;
+}
 
 const toIngredient = (r) => ({
   id: r.id,
@@ -31,6 +41,8 @@ const toIngredient = (r) => ({
 
 const toTransaction = (r) => ({
   id: r.id,
+  branchId: r.branch_id,
+  branchName: r.branch_name ?? null,
   ingredientId: r.ingredient_id,
   ingredientName: r.ingredient_name,
   unit: r.unit,
@@ -45,32 +57,77 @@ const toTransaction = (r) => ({
   createdAt: r.created_at,
 });
 
-const BASE_SELECT = `
-  SELECT i.*, (SELECT MAX(t.created_at) FROM inventory_transactions t WHERE t.ingredient_id = i.id) AS last_movement_at
-    FROM ingredients i`;
+/** SELECT วัตถุดิบ + ยอดของสาขา (หรือยอดรวมทุกสาขา) — คืน { sql, params } */
+function baseSelect(branchId) {
+  if (branchId != null) {
+    return {
+      sql: `SELECT i.*, COALESCE(s.quantity, 0) AS quantity,
+                    (SELECT MAX(t.created_at) FROM inventory_transactions t
+                      WHERE t.ingredient_id = i.id AND t.branch_id = ?) AS last_movement_at
+               FROM ingredients i
+               LEFT JOIN ingredient_stocks s ON s.ingredient_id = i.id AND s.branch_id = ?`,
+      params: [branchId, branchId],
+    };
+  }
+  return {
+    sql: `SELECT i.*,
+                  (SELECT COALESCE(SUM(s.quantity), 0) FROM ingredient_stocks s
+                     JOIN branches b ON b.id = s.branch_id AND b.is_active = 1
+                    WHERE s.ingredient_id = i.id) AS quantity,
+                  (SELECT MAX(t.created_at) FROM inventory_transactions t WHERE t.ingredient_id = i.id) AS last_movement_at
+             FROM ingredients i`,
+    params: [],
+  };
+}
 
-/** filters: search, lowOnly, includeInactive */
-async function list({ search, lowOnly = false, includeInactive = false } = {}) {
+/** โหมดทุกสาขา: แนบ stocks = [{ branchId, branchName, quantity, isLow }] ของทุกสาขาที่เปิดใช้งาน และ isLow = มีสาขาใดต่ำ */
+async function attachBranchStocks(items, conn = pool) {
+  if (!items.length) return items;
+  const [branches] = await conn.query('SELECT id, name FROM branches WHERE is_active = 1 ORDER BY id');
+  const [rows] = await conn.query('SELECT branch_id, ingredient_id, quantity FROM ingredient_stocks WHERE ingredient_id IN (?)', [
+    items.map((i) => i.id),
+  ]);
+  const qty = new Map(rows.map((r) => [`${r.branch_id}:${r.ingredient_id}`, r.quantity]));
+  for (const item of items) {
+    item.stocks = branches.map((b) => {
+      const quantity = qty.get(`${b.id}:${item.id}`) ?? 0;
+      return { branchId: b.id, branchName: b.name, quantity, isLow: quantity <= item.minQuantity };
+    });
+    item.isLow = item.stocks.some((st) => st.isLow);
+  }
+  return items;
+}
+
+/** filters: branchId, search, lowOnly, includeInactive */
+async function list({ branchId = null, search, lowOnly = false, includeInactive = false } = {}) {
   const where = [];
   const params = [];
   if (!includeInactive) where.push('i.is_active = 1');
-  if (lowOnly) where.push('i.quantity <= i.min_quantity');
   if (search) {
     where.push('i.name LIKE ?');
     params.push(`%${search.replace(/[\\%_]/g, '\\$&')}%`);
   }
-  const [rows] = await pool.query(
-    `${BASE_SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-     ORDER BY i.is_active DESC, (i.quantity <= i.min_quantity) DESC, i.name`,
-    params
+  const base = baseSelect(branchId);
+  const [rows] = await pool.query(`${base.sql} ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`, [
+    ...base.params,
+    ...params,
+  ]);
+  let items = rows.map(toIngredient);
+  if (branchId == null) await attachBranchStocks(items);
+  if (lowOnly) items = items.filter((i) => i.isLow);
+  // เปิดใช้งานก่อน, ใกล้หมดก่อน, แล้วเรียงชื่อ
+  return items.sort(
+    (a, b) => Number(b.isActive) - Number(a.isActive) || Number(b.isLow) - Number(a.isLow) || a.name.localeCompare(b.name, 'th')
   );
-  return rows.map(toIngredient);
 }
 
-async function getById(id, conn = pool) {
-  const [rows] = await conn.query(`${BASE_SELECT} WHERE i.id = ?`, [id]);
+async function getById(id, conn = pool, branchId = null) {
+  const base = baseSelect(branchId);
+  const [rows] = await conn.query(`${base.sql} WHERE i.id = ?`, [...base.params, id]);
   if (!rows[0]) throw ApiError.notFound('ไม่พบวัตถุดิบ');
-  return toIngredient(rows[0]);
+  const item = toIngredient(rows[0]);
+  if (branchId == null) await attachBranchStocks([item], conn);
+  return item;
 }
 
 async function assertNameAvailable(conn, name, exceptId = 0) {
@@ -80,27 +137,47 @@ async function assertNameAvailable(conn, name, exceptId = 0) {
   }
 }
 
-/** เพิ่มวัตถุดิบ — ยอดเริ่มต้น > 0 จะบันทึกเป็นรายการรับเข้า "ยอดยกมา" */
-async function create({ name, unit, quantity, minQuantity, costPerUnit }, userId) {
+/** สร้างแถวยอดของสาขา (ยอด 0) ถ้ายังไม่มี — ต้องเรียกใน transaction ก่อน SELECT ... FOR UPDATE */
+async function ensureStockRows(conn, branchId, ingredientIds) {
+  if (!ingredientIds.length) return;
+  await conn.query(
+    'INSERT INTO ingredient_stocks (branch_id, ingredient_id, quantity) VALUES ? ON DUPLICATE KEY UPDATE quantity = quantity',
+    [ingredientIds.map((id) => [branchId, id, 0])]
+  );
+}
+
+/**
+ * เพิ่มวัตถุดิบ (ใช้ร่วมกันทุกสาขา) — ยอดเริ่มต้น > 0 เข้าคลังของสาขาที่ทำงานอยู่ บันทึกเป็นรายการรับเข้า "ยอดยกมา"
+ * admin โหมดทุกสาขาเพิ่มได้เฉพาะยอดเริ่มต้น 0
+ */
+async function create({ name, unit, quantity, minQuantity, costPerUnit }, userId, branchId = null) {
+  if (quantity > 0) requireBranch(branchId, 'ใส่ยอดเริ่มต้น');
   return withTransaction(async (conn) => {
     await assertNameAvailable(conn, name);
-    const [r] = await conn.query(
-      'INSERT INTO ingredients (name, unit, quantity, min_quantity, cost_per_unit) VALUES (?, ?, ?, ?, ?)',
-      [name, unit, quantity, minQuantity, costPerUnit]
-    );
+    const [r] = await conn.query('INSERT INTO ingredients (name, unit, min_quantity, cost_per_unit) VALUES (?, ?, ?, ?)', [
+      name,
+      unit,
+      minQuantity,
+      costPerUnit,
+    ]);
     if (quantity > 0) {
+      await conn.query('INSERT INTO ingredient_stocks (branch_id, ingredient_id, quantity) VALUES (?, ?, ?)', [
+        branchId,
+        r.insertId,
+        quantity,
+      ]);
       await conn.query(
-        `INSERT INTO inventory_transactions (ingredient_id, type, quantity, balance_after, unit_cost, note, created_by)
-         VALUES (?, 'in', ?, ?, ?, 'ยอดยกมา', ?)`,
-        [r.insertId, quantity, quantity, costPerUnit, userId]
+        `INSERT INTO inventory_transactions (branch_id, ingredient_id, type, quantity, balance_after, unit_cost, note, created_by)
+         VALUES (?, ?, 'in', ?, ?, ?, 'ยอดยกมา', ?)`,
+        [branchId, r.insertId, quantity, quantity, costPerUnit, userId]
       );
     }
-    return getById(r.insertId, conn);
+    return getById(r.insertId, conn, branchId);
   });
 }
 
-/** แก้ไขข้อมูลวัตถุดิบ (ไม่รวมยอดคงเหลือ — เปลี่ยนยอดผ่าน addTransaction เท่านั้น) */
-async function update(id, { name, unit, minQuantity, costPerUnit, isActive }) {
+/** แก้ไขข้อมูลวัตถุดิบ (ใช้ร่วมกันทุกสาขา ไม่รวมยอดคงเหลือ — เปลี่ยนยอดผ่าน addTransaction เท่านั้น) */
+async function update(id, { name, unit, minQuantity, costPerUnit, isActive }, branchId = null) {
   return withTransaction(async (conn) => {
     await getById(id, conn);
     await assertNameAvailable(conn, name, id);
@@ -108,11 +185,11 @@ async function update(id, { name, unit, minQuantity, costPerUnit, isActive }) {
       'UPDATE ingredients SET name = ?, unit = ?, min_quantity = ?, cost_per_unit = ?, is_active = ? WHERE id = ?',
       [name, unit, minQuantity, costPerUnit, isActive ? 1 : 0, id]
     );
-    return getById(id, conn);
+    return getById(id, conn, branchId);
   });
 }
 
-/** ลบ: มีประวัติการเคลื่อนไหว -> ปิดใช้งาน (soft delete), ไม่มี -> ลบจริง */
+/** ลบ: มีประวัติการเคลื่อนไหว (สาขาใดก็ได้) -> ปิดใช้งาน (soft delete), ไม่มี -> ลบจริง */
 async function remove(id) {
   return withTransaction(async (conn) => {
     const current = await getById(id, conn);
@@ -128,19 +205,23 @@ async function remove(id) {
 }
 
 /**
- * ทำรายการสต็อก
- *   in     : quantity = จำนวนที่รับเข้า (> 0), unitCost (ถ้ามี) อัปเดตต้นทุนล่าสุด
- *   out    : quantity = จำนวนที่เบิก (> 0) ต้องไม่เกินคงเหลือ
+ * ทำรายการสต็อกในคลังของสาขาที่ทำงานอยู่ (ต้องเลือกสาขา)
+ *   in     : quantity = จำนวนที่รับเข้า (> 0), unitCost (ถ้ามี) อัปเดตต้นทุนล่าสุด (ใช้ร่วมกันทุกสาขา)
+ *   out    : quantity = จำนวนที่เบิก (> 0) ต้องไม่เกินคงเหลือของสาขา
  *   adjust : newBalance = ยอดที่นับได้จริง (>= 0) — บันทึก quantity = |ส่วนต่าง|
  */
-async function addTransaction(ingredientId, { type, quantity, newBalance, unitCost, note }, userId) {
+async function addTransaction(ingredientId, { type, quantity, newBalance, unitCost, note }, userId, branchId = null) {
+  requireBranch(branchId);
   return withTransaction(async (conn) => {
+    const [[ing]] = await conn.query('SELECT id, is_active FROM ingredients WHERE id = ?', [ingredientId]);
+    if (!ing) throw ApiError.notFound('ไม่พบวัตถุดิบ');
+    if (!ing.is_active) throw ApiError.badRequest('วัตถุดิบนี้ถูกปิดใช้งานแล้ว');
+    await ensureStockRows(conn, branchId, [ingredientId]);
     const [[row]] = await conn.query(
-      'SELECT id, name, unit, quantity, is_active FROM ingredients WHERE id = ? FOR UPDATE',
-      [ingredientId]
+      `SELECT i.name, i.unit, s.quantity FROM ingredient_stocks s JOIN ingredients i ON i.id = s.ingredient_id
+        WHERE s.branch_id = ? AND s.ingredient_id = ? FOR UPDATE`,
+      [branchId, ingredientId]
     );
-    if (!row) throw ApiError.notFound('ไม่พบวัตถุดิบ');
-    if (!row.is_active) throw ApiError.badRequest('วัตถุดิบนี้ถูกปิดใช้งานแล้ว');
 
     const current = toMilli(row.quantity);
     let change;
@@ -161,32 +242,41 @@ async function addTransaction(ingredientId, { type, quantity, newBalance, unitCo
     }
     if (fromMilli(balance) > 999999999.999) throw ApiError.badRequest('ยอดคงเหลือสูงเกินไป');
 
-    await conn.query(
-      `UPDATE ingredients SET quantity = ?${type === 'in' && unitCost != null ? ', cost_per_unit = ?' : ''} WHERE id = ?`,
-      type === 'in' && unitCost != null ? [fromMilli(balance), unitCost, ingredientId] : [fromMilli(balance), ingredientId]
-    );
+    await conn.query('UPDATE ingredient_stocks SET quantity = ? WHERE branch_id = ? AND ingredient_id = ?', [
+      fromMilli(balance),
+      branchId,
+      ingredientId,
+    ]);
+    if (type === 'in' && unitCost != null) {
+      await conn.query('UPDATE ingredients SET cost_per_unit = ? WHERE id = ?', [unitCost, ingredientId]);
+    }
     const [r] = await conn.query(
-      `INSERT INTO inventory_transactions (ingredient_id, type, quantity, balance_after, unit_cost, note, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [ingredientId, type, fromMilli(change), fromMilli(balance), type === 'in' ? unitCost : null, note, userId]
+      `INSERT INTO inventory_transactions (branch_id, ingredient_id, type, quantity, balance_after, unit_cost, note, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [branchId, ingredientId, type, fromMilli(change), fromMilli(balance), type === 'in' ? unitCost : null, note, userId]
     );
 
     const [[tx]] = await conn.query(`${TX_SELECT} WHERE t.id = ?`, [r.insertId]);
-    return { ingredient: await getById(ingredientId, conn), transaction: toTransaction(tx) };
+    return { ingredient: await getById(ingredientId, conn, branchId), transaction: toTransaction(tx) };
   });
 }
 
 const TX_SELECT = `
-  SELECT t.*, i.name AS ingredient_name, i.unit, u.full_name AS created_by_name, o.order_no
+  SELECT t.*, i.name AS ingredient_name, i.unit, b.name AS branch_name, u.full_name AS created_by_name, o.order_no
     FROM inventory_transactions t
     JOIN ingredients i ON i.id = t.ingredient_id
+    JOIN branches b ON b.id = t.branch_id
     LEFT JOIN users u ON u.id = t.created_by
     LEFT JOIN orders o ON o.id = t.order_id`;
 
-/** ประวัติการเคลื่อนไหว (ใหม่สุดก่อน) — filters: ingredientId, type, page, pageSize */
-async function listTransactions({ ingredientId, type, page = 1, pageSize = 30 } = {}) {
+/** ประวัติการเคลื่อนไหว (ใหม่สุดก่อน) — filters: branchId (null = ทุกสาขา), ingredientId, type, page, pageSize */
+async function listTransactions({ branchId = null, ingredientId, type, page = 1, pageSize = 30 } = {}) {
   const where = [];
   const params = [];
+  if (branchId != null) {
+    where.push('t.branch_id = ?');
+    params.push(branchId);
+  }
   if (ingredientId) {
     where.push('t.ingredient_id = ?');
     params.push(ingredientId);
@@ -215,14 +305,17 @@ async function listTransactions({ ingredientId, type, page = 1, pageSize = 30 } 
 /**
  * ล็อกแถววัตถุดิบเรียงตาม id (กัน deadlock เมื่อหลายออเดอร์ตัดวัตถุดิบชุดเดียวกันพร้อมกัน)
  * แล้วบันทึกการเปลี่ยนยอดของแต่ละวัตถุดิบ
- * changes: Map<ingredientId, milli> (+ รับคืน / - ตัดออก)
+ * changes: Map<ingredientId, milli> (+ รับคืน / - ตัดออก) — ในคลังของ branchId
  */
-async function applyOrderMovements(conn, changes, { orderId, note, userId, usedBy }) {
+async function applyOrderMovements(conn, changes, { branchId, orderId, note, userId, usedBy }) {
   const ids = [...changes.keys()].sort((a, b) => a - b);
   if (!ids.length) return [];
+  await ensureStockRows(conn, branchId, ids);
   const [rows] = await conn.query(
-    'SELECT id, name, unit, quantity, min_quantity FROM ingredients WHERE id IN (?) ORDER BY id FOR UPDATE',
-    [ids]
+    `SELECT i.id, i.name, i.unit, s.quantity, i.min_quantity
+       FROM ingredient_stocks s JOIN ingredients i ON i.id = s.ingredient_id
+      WHERE s.branch_id = ? AND s.ingredient_id IN (?) ORDER BY s.ingredient_id FOR UPDATE`,
+    [branchId, ids]
   );
   // ตรวจทุกรายการก่อนแก้ยอด — ห้ามติดลบ
   const shortages = rows
@@ -248,11 +341,15 @@ async function applyOrderMovements(conn, changes, { orderId, note, userId, usedB
     const change = changes.get(row.id);
     if (!change) continue;
     const balance = toMilli(row.quantity) + change;
-    await conn.query('UPDATE ingredients SET quantity = ? WHERE id = ?', [fromMilli(balance), row.id]);
+    await conn.query('UPDATE ingredient_stocks SET quantity = ? WHERE branch_id = ? AND ingredient_id = ?', [
+      fromMilli(balance),
+      branchId,
+      row.id,
+    ]);
     await conn.query(
-      `INSERT INTO inventory_transactions (ingredient_id, type, quantity, balance_after, note, order_id, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [row.id, change > 0 ? 'in' : 'out', fromMilli(Math.abs(change)), fromMilli(balance), note, orderId, userId]
+      `INSERT INTO inventory_transactions (branch_id, ingredient_id, type, quantity, balance_after, note, order_id, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [branchId, row.id, change > 0 ? 'in' : 'out', fromMilli(Math.abs(change)), fromMilli(balance), note, orderId, userId]
     );
     result.push({
       id: row.id,
@@ -318,11 +415,11 @@ async function loadUsageData(conn, lines) {
 }
 
 /**
- * ตัดสต็อกตามสูตรของเมนูและตัวเลือกในออเดอร์ — lines: [{ menuId, menuName, quantity, optionIds }]
+ * ตัดสต็อกจากคลังของสาขาที่ขาย ตามสูตรของเมนูและตัวเลือกในออเดอร์ — lines: [{ menuId, menuName, quantity, optionIds }]
  * ข้ามวัตถุดิบที่ถูกปิดใช้งาน; วัตถุดิบไม่พอ -> โยน 409 (err.stockShortage, details = รายการที่ขาด)
  * คืนรายการวัตถุดิบที่ถึงจุดเตือน (คงเหลือ <= ขั้นต่ำ) สำหรับแจ้งพนักงาน
  */
-async function deductForOrder(conn, { orderId, orderNo, lines, userId }) {
+async function deductForOrder(conn, { branchId, orderId, orderNo, lines, userId }) {
   if (!lines.length) return [];
   const { menuRecipe, optionRows, optionRecipe } = await loadUsageData(conn, lines);
   const changes = new Map();
@@ -334,12 +431,12 @@ async function deductForOrder(conn, { orderId, orderNo, lines, userId }) {
       usedBy.get(u.ingredientId).add(u.source === 'menu' ? line.menuName : `${line.menuName} (${u.source})`);
     }
   }
-  const moved = await applyOrderMovements(conn, changes, { orderId, note: `ขายออเดอร์ ${orderNo}`, userId, usedBy });
+  const moved = await applyOrderMovements(conn, changes, { branchId, orderId, note: `ขายออเดอร์ ${orderNo}`, userId, usedBy });
   return moved.filter((i) => i.quantity <= i.minQuantity);
 }
 
 /** คืนสต็อกทั้งหมดที่ตัดไปจากออเดอร์ (ใช้เมื่อยกเลิกออเดอร์) — อ้างอิงจากรายการเดิมจึงคืนได้ตรงแม้สูตรถูกแก้ภายหลัง */
-async function restockForOrder(conn, { orderId, orderNo, userId }) {
+async function restockForOrder(conn, { branchId, orderId, orderNo, userId }) {
   const [rows] = await conn.query(
     `SELECT ingredient_id,
             SUM(CASE WHEN type = 'out' THEN quantity ELSE -quantity END) AS net_out
@@ -349,7 +446,7 @@ async function restockForOrder(conn, { orderId, orderNo, userId }) {
     [orderId]
   );
   const changes = new Map(rows.filter((r) => toMilli(r.net_out) > 0).map((r) => [r.ingredient_id, toMilli(r.net_out)]));
-  return applyOrderMovements(conn, changes, { orderId, note: `คืนสต็อก ยกเลิกออเดอร์ ${orderNo}`, userId });
+  return applyOrderMovements(conn, changes, { branchId, orderId, note: `คืนสต็อก ยกเลิกออเดอร์ ${orderNo}`, userId });
 }
 
 module.exports = {
@@ -362,5 +459,6 @@ module.exports = {
   listTransactions,
   deductForOrder,
   restockForOrder,
+  requireBranch,
   TYPE_LABEL,
 };

@@ -22,6 +22,7 @@ function parseIngredient(body = {}, { withQuantity }) {
 async function list(req, res) {
   const q = req.query;
   const data = await service.list({
+    branchId: req.branchId,
     search: v.optionalString(q.search, 'คำค้นหา', 100),
     lowOnly: v.bool(q.lowOnly),
     includeInactive: req.user.role === 'admin' && v.bool(q.includeInactive),
@@ -30,16 +31,17 @@ async function list(req, res) {
 }
 
 async function getOne(req, res) {
-  res.json({ success: true, data: await service.getById(v.id(req.params.id)) });
+  res.json({ success: true, data: await service.getById(v.id(req.params.id), undefined, req.branchId) });
 }
 
 async function create(req, res) {
-  const data = await service.create(parseIngredient(req.body, { withQuantity: true }), req.user.id);
+  const data = await service.create(parseIngredient(req.body, { withQuantity: true }), req.user.id, req.branchId);
+  if (data.quantity > 0) await menuAvailability.syncAndNotify();
   res.status(201).json({ success: true, data, message: 'เพิ่มวัตถุดิบสำเร็จ' });
 }
 
 async function update(req, res) {
-  const data = await service.update(v.id(req.params.id), parseIngredient(req.body, { withQuantity: false }));
+  const data = await service.update(v.id(req.params.id), parseIngredient(req.body, { withQuantity: false }), req.branchId);
   await menuAvailability.syncAndNotify(); // เปิด/ปิดใช้งานวัตถุดิบมีผลกับเมนูที่ใช้
   res.json({ success: true, data, message: 'บันทึกวัตถุดิบสำเร็จ' });
 }
@@ -67,7 +69,7 @@ async function addTransaction(req, res) {
         : null,
     note: v.optionalString(b.note, 'หมายเหตุ', 255),
   };
-  const result = await service.addTransaction(v.id(req.params.id), data, req.user.id);
+  const result = await service.addTransaction(v.id(req.params.id), data, req.user.id, req.branchId);
   await menuAvailability.syncAndNotify(); // รับเข้า -> เปิดขายเมนูที่หมดเพราะวัตถุดิบคืนอัตโนมัติ
   res.status(201).json({
     success: true,
@@ -79,6 +81,7 @@ async function addTransaction(req, res) {
 async function listTransactions(req, res) {
   const q = req.query;
   const data = await service.listTransactions({
+    branchId: req.branchId,
     ingredientId: v.optionalId(q.ingredientId, 'วัตถุดิบ'),
     type: q.type ? v.oneOf(q.type, TYPES, 'ประเภทรายการ') : null,
     page: v.integer(q.page, 'หน้า', { min: 1, max: 100000, fallback: 1 }),

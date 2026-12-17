@@ -28,20 +28,39 @@ function toRecipeItem(r) {
   };
 }
 
+/**
+ * ยอดคงเหลือที่แสดงในสูตร (Phase 9.3): สาขาที่ทำงานอยู่ หรือยอดรวมทุกสาขาที่เปิดใช้งาน (branchId = null)
+ * คืน { sql, params } — ใช้แทนคอลัมน์ stock ใน SELECT
+ */
+function stockExpr(branchId) {
+  if (branchId != null) {
+    return {
+      sql: '(SELECT COALESCE(MAX(s.quantity), 0) FROM ingredient_stocks s WHERE s.ingredient_id = i.id AND s.branch_id = ?)',
+      params: [branchId],
+    };
+  }
+  return {
+    sql: `(SELECT COALESCE(SUM(s.quantity), 0) FROM ingredient_stocks s JOIN branches b ON b.id = s.branch_id AND b.is_active = 1
+           WHERE s.ingredient_id = i.id)`,
+    params: [],
+  };
+}
+
 async function assertMenu(conn, menuId) {
   const [[menu]] = await conn.query('SELECT id, is_active FROM menus WHERE id = ?', [menuId]);
   if (!menu) throw ApiError.notFound('ไม่พบเมนู');
   return menu;
 }
 
-async function getRecipe(menuId, conn = pool) {
+async function getRecipe(menuId, conn = pool, branchId = null) {
   await assertMenu(conn, menuId);
+  const stock = stockExpr(branchId);
   const [rows] = await conn.query(
-    `SELECT mi.ingredient_id, mi.quantity, mi.display_unit, i.name, i.unit, i.quantity AS stock, i.is_active
+    `SELECT mi.ingredient_id, mi.quantity, mi.display_unit, i.name, i.unit, ${stock.sql} AS stock, i.is_active
        FROM menu_ingredients mi JOIN ingredients i ON i.id = mi.ingredient_id
       WHERE mi.menu_id = ?
       ORDER BY i.name`,
-    [menuId]
+    [...stock.params, menuId]
   );
   return rows.map(toRecipeItem);
 }
@@ -70,7 +89,7 @@ async function resolveNewIngredients(conn, items) {
       }
       if (existing) id = existing.id;
       else {
-        const [r] = await conn.query('INSERT INTO ingredients (name, unit, quantity, min_quantity) VALUES (?, ?, 0, 0)', [
+        const [r] = await conn.query('INSERT INTO ingredients (name, unit, min_quantity) VALUES (?, ?, 0)', [
           item.name,
           item.unit,
         ]);
@@ -137,19 +156,20 @@ async function assertOption(conn, optionId, lock = false) {
   return opt;
 }
 
-async function getOptionRecipe(optionId, conn = pool) {
+async function getOptionRecipe(optionId, conn = pool, branchId = null) {
   const opt = await assertOption(conn, optionId);
+  const stock = stockExpr(branchId);
   const [rows] = await conn.query(
-    `SELECT oi.ingredient_id, oi.quantity, oi.display_unit, i.name, i.unit, i.quantity AS stock, i.is_active
+    `SELECT oi.ingredient_id, oi.quantity, oi.display_unit, i.name, i.unit, ${stock.sql} AS stock, i.is_active
        FROM option_ingredients oi JOIN ingredients i ON i.id = oi.ingredient_id
       WHERE oi.option_id = ?
       ORDER BY i.name`,
-    [optionId]
+    [...stock.params, optionId]
   );
   return { extraPercent: opt.recipe_extra_percent, items: rows.map(toRecipeItem) };
 }
 
-async function setOptionRecipe(optionId, { extraPercent, items: rawItems }) {
+async function setOptionRecipe(optionId, { extraPercent, items: rawItems }, branchId = null) {
   return withTransaction(async (conn) => {
     await assertOption(conn, optionId, true);
     const items = await resolveAndValidate(conn, rawItems);
@@ -160,7 +180,7 @@ async function setOptionRecipe(optionId, { extraPercent, items: rawItems }) {
         items.map((i) => [optionId, i.ingredientId, i.quantity, i.displayUnit]),
       ]);
     }
-    return getOptionRecipe(optionId, conn);
+    return getOptionRecipe(optionId, conn, branchId);
   });
 }
 
@@ -170,7 +190,7 @@ async function setOptionRecipe(optionId, { extraPercent, items: rawItems }) {
  * quantity อยู่ในหน่วย displayUnit (ไม่ส่ง = หน่วยหลักของวัตถุดิบ)
  * วัตถุดิบต้องมีอยู่และเปิดใช้งาน และห้ามซ้ำกันในสูตร
  */
-async function setRecipe(menuId, rawItems) {
+async function setRecipe(menuId, rawItems, branchId = null) {
   return withTransaction(async (conn) => {
     const menu = await assertMenu(conn, menuId);
     if (!menu.is_active) throw ApiError.badRequest('เมนูนี้ถูกลบแล้ว');
@@ -182,7 +202,7 @@ async function setRecipe(menuId, rawItems) {
         items.map((i) => [menuId, i.ingredientId, i.quantity, i.displayUnit]),
       ]);
     }
-    return getRecipe(menuId, conn);
+    return getRecipe(menuId, conn, branchId);
   });
 }
 

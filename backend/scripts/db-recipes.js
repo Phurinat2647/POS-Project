@@ -32,7 +32,7 @@ function validateData() {
 /**
  * conn: connection ที่เลือกฐานข้อมูลแล้ว (ไม่เริ่ม transaction เอง — ผู้เรียกจัดการ)
  * options.replace   : แทนที่สูตรเดิมของเมนูที่ชื่อตรง
- * options.withStock : วัตถุดิบที่สร้างใหม่ใช้ยอดตัวอย่าง (ติดตั้งใหม่เท่านั้น) และบันทึกเป็น "ยอดยกมา"
+ * options.withStock : วัตถุดิบที่สร้างใหม่ใช้ยอดตัวอย่างในสาขาแรก (ติดตั้งใหม่เท่านั้น) และบันทึกเป็น "ยอดยกมา" — สาขาอื่นเริ่มที่ 0
  */
 async function applyRecipes(conn, { replace = false, withStock = false } = {}) {
   validateData();
@@ -45,15 +45,20 @@ async function applyRecipes(conn, { replace = false, withStock = false } = {}) {
   for (const [name, unit, minQty, cost, demoStock] of INGREDIENTS) {
     if (ingId.has(name) || !needed.has(name)) continue;
     const qty = withStock ? demoStock : 0;
-    const [r] = await conn.query(
-      'INSERT INTO ingredients (name, unit, quantity, min_quantity, cost_per_unit) VALUES (?, ?, ?, ?, ?)',
-      [name, unit, qty, minQty, cost]
-    );
+    const [r] = await conn.query('INSERT INTO ingredients (name, unit, min_quantity, cost_per_unit) VALUES (?, ?, ?, ?)', [
+      name,
+      unit,
+      minQty,
+      cost,
+    ]);
     if (qty > 0) {
+      // ยอดตัวอย่างอยู่ที่สาขาแรก (ยอดคงเหลือแยกสาขา — Phase 9.3)
+      const [[{ branchId }]] = await conn.query('SELECT MIN(id) AS branchId FROM branches');
+      await conn.query('INSERT INTO ingredient_stocks (branch_id, ingredient_id, quantity) VALUES (?, ?, ?)', [branchId, r.insertId, qty]);
       await conn.query(
-        `INSERT INTO inventory_transactions (ingredient_id, type, quantity, balance_after, unit_cost, note)
-         VALUES (?, 'in', ?, ?, ?, 'ยอดยกมาเริ่มต้นระบบ')`,
-        [r.insertId, qty, qty, cost]
+        `INSERT INTO inventory_transactions (branch_id, ingredient_id, type, quantity, balance_after, unit_cost, note)
+         VALUES (?, ?, 'in', ?, ?, ?, 'ยอดยกมาเริ่มต้นระบบ')`,
+        [branchId, r.insertId, qty, qty, cost]
       );
     }
     ingId.set(name, r.insertId);

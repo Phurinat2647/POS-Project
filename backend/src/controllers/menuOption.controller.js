@@ -55,7 +55,7 @@ async function remove(req, res) {
 }
 
 async function getRecipe(req, res) {
-  res.json({ success: true, data: await recipeService.getOptionRecipe(v.id(req.params.id)) });
+  res.json({ success: true, data: await recipeService.getOptionRecipe(v.id(req.params.id), undefined, req.branchId) });
 }
 
 /**
@@ -65,7 +65,7 @@ async function getRecipe(req, res) {
 async function setRecipe(req, res) {
   const extraPercent = v.money(req.body?.extraPercent ?? 0, 'ส่วนเพิ่มตามสูตรเมนู (%)', { max: 500 });
   const items = parseRecipeItems(req.body?.items);
-  const data = await recipeService.setOptionRecipe(v.id(req.params.id), { extraPercent, items });
+  const data = await recipeService.setOptionRecipe(v.id(req.params.id), { extraPercent, items }, req.branchId);
   res.json({ success: true, data, message: 'บันทึกวัตถุดิบของตัวเลือกสำเร็จ' });
 }
 

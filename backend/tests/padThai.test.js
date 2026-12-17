@@ -20,7 +20,7 @@ const round3 = (v) => Math.round(v * 1000) / 1000;
 
 test('ติดตั้งใหม่: หมวดผัดไทย หอยทอด มี 6 เมนู พร้อมขาย มีสูตรและชื่ออังกฤษ', async () => {
   const [rows] = await ctx.pool.query(
-    `SELECT m.name, m.name_en, m.status, (SELECT COUNT(*) FROM menu_ingredients mi WHERE mi.menu_id = m.id) AS n
+    `SELECT m.name, m.name_en, IF(EXISTS (SELECT 1 FROM menu_branch_sold_out so WHERE so.menu_id = m.id AND so.branch_id = 1), 'sold_out', 'available') AS status, (SELECT COUNT(*) FROM menu_ingredients mi WHERE mi.menu_id = m.id) AS n
        FROM menus m JOIN categories c ON c.id = m.category_id
       WHERE c.name = 'ผัดไทย หอยทอด' ORDER BY m.id`
   );

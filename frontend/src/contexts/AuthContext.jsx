@@ -53,10 +53,12 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (username, password) => {
     const { token, user: me } = await authService.login(username, password);
     setToken(token);
-    setUser(me);
+    // โหลด /auth/me ต่อเพื่อได้ currentBranchId (สาขาที่ทำงานตามที่ Backend ตัดสิน) — ไม่ได้ก็ใช้ข้อมูลจาก login
+    const full = await authService.getMe().catch(() => me);
+    setUser(full);
     setStatus('authenticated');
     setSessionMessage(null);
-    return me;
+    return full;
   }, []);
 
   const logout = useCallback(() => {

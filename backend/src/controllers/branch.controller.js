@@ -1,5 +1,6 @@
 const v = require('../utils/validate');
 const service = require('../services/branch.service');
+const menuAvailability = require('../services/menuAvailability.service');
 
 function parseBody(body = {}) {
   return {
@@ -18,11 +19,14 @@ async function list(req, res) {
 
 async function create(req, res) {
   const data = await service.create(parseBody(req.body));
+  // สาขาใหม่ยังไม่มีวัตถุดิบ — เมนูที่มีสูตรเป็น "หมด" ในสาขานี้จนกว่าจะรับเข้า (Phase 9.3)
+  await menuAvailability.syncAndNotify();
   res.status(201).json({ success: true, data, message: `เพิ่มสาขา ${data.name} สำเร็จ` });
 }
 
 async function update(req, res) {
   const data = await service.update(v.id(req.params.id), parseBody(req.body));
+  await menuAvailability.syncAndNotify(); // เปิดใช้งานสาขาอีกครั้ง -> สถานะเมนูตามยอดของสาขา
   res.json({ success: true, data, message: 'บันทึกข้อมูลสาขาสำเร็จ' });
 }
 

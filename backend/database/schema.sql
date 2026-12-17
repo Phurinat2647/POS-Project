@@ -14,6 +14,8 @@ SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
 DROP TABLE IF EXISTS `inventory_transactions`;
+DROP TABLE IF EXISTS `ingredient_stocks`;
+DROP TABLE IF EXISTS `menu_branch_sold_out`;
 DROP TABLE IF EXISTS `option_ingredients`;
 DROP TABLE IF EXISTS `menu_ingredients`;
 DROP TABLE IF EXISTS `ingredients`;
@@ -102,8 +104,7 @@ CREATE TABLE `categories` (
 
 -- ---------------------------------------------------------------------
 -- menus : เมนูอาหาร
---   status   : available = พร้อมขาย, sold_out = หมด
---   auto_sold_out: 1 = ระบบตั้งเป็นหมดเองเพราะวัตถุดิบไม่พอ (เปิดขายคืนอัตโนมัติเมื่อรับเข้าวัตถุดิบ)
+--   สถานะพร้อมขาย/หมด แยกต่อสาขา อยู่ที่ menu_branch_sold_out (Phase 9.3)
 --   is_active: 0 = ลบแบบ soft delete (กรณีเมนูเคยถูกขายแล้ว)
 -- ---------------------------------------------------------------------
 CREATE TABLE `menus` (
@@ -115,19 +116,33 @@ CREATE TABLE `menus` (
   `price`       DECIMAL(10,2) NOT NULL,
   `extra_cost`  DECIMAL(10,2) NOT NULL DEFAULT 0 COMMENT 'ต้นทุนอื่นต่อจาน (กล่อง แก๊ส แก้ว) บวกกับต้นทุนวัตถุดิบ',
   `image_url`   VARCHAR(255) NULL,
-  `status`      ENUM('available','sold_out') NOT NULL DEFAULT 'available',
-  `auto_sold_out` TINYINT(1) NOT NULL DEFAULT 0,
   `is_active`   TINYINT(1) NOT NULL DEFAULT 1,
   `created_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_menus_name` (`name`),
   KEY `idx_menus_category` (`category_id`),
-  KEY `idx_menus_status` (`status`, `is_active`),
   CONSTRAINT `fk_menus_category` FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`)
     ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT `chk_menus_price` CHECK (`price` >= 0),
   CONSTRAINT `chk_menus_extra_cost` CHECK (`extra_cost` >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- menu_branch_sold_out : เมนูที่ "หมด" ในแต่ละสาขา (Phase 9.3) — ไม่มีแถว = พร้อมขาย
+--   is_auto: 1 = ระบบตั้งเพราะวัตถุดิบของสาขาไม่พอ (เปิดขายคืนเองเมื่อรับเข้า), 0 = พนักงานตั้งเอง
+-- ---------------------------------------------------------------------
+CREATE TABLE `menu_branch_sold_out` (
+  `branch_id`  INT UNSIGNED NOT NULL,
+  `menu_id`    INT UNSIGNED NOT NULL,
+  `is_auto`    TINYINT(1) NOT NULL DEFAULT 0,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`branch_id`, `menu_id`),
+  KEY `idx_mbso_menu` (`menu_id`),
+  CONSTRAINT `fk_mbso_branch` FOREIGN KEY (`branch_id`) REFERENCES `branches` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_mbso_menu` FOREIGN KEY (`menu_id`) REFERENCES `menus` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
@@ -301,13 +316,13 @@ CREATE TABLE `payments` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
--- ingredients : วัตถุดิบ
+-- ingredients : วัตถุดิบ (ใช้ร่วมกันทุกสาขา — ยอดคงเหลือแยกสาขาอยู่ที่ ingredient_stocks)
+--   min_quantity: จุดแจ้งเตือนเหลือน้อย ใช้ค่าเดียวกันทุกสาขา, cost_per_unit: ต้นทุนรับเข้าล่าสุด
 -- ---------------------------------------------------------------------
 CREATE TABLE `ingredients` (
   `id`            INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `name`          VARCHAR(150) NOT NULL,
   `unit`          VARCHAR(20)  NOT NULL COMMENT 'หน่วยนับ เช่น กิโลกรัม กรัม ชิ้น ลิตร',
-  `quantity`      DECIMAL(12,3) NOT NULL DEFAULT 0.000 COMMENT 'จำนวนคงเหลือ (ห้ามติดลบ — ออเดอร์ที่วัตถุดิบไม่พอจะถูกปฏิเสธ)',
   `min_quantity`  DECIMAL(12,3) NOT NULL DEFAULT 0.000 COMMENT 'จำนวนขั้นต่ำก่อนแจ้งเตือน',
   `cost_per_unit` DECIMAL(10,2) NULL,
   `is_active`     TINYINT(1) NOT NULL DEFAULT 1,
@@ -315,7 +330,25 @@ CREATE TABLE `ingredients` (
   `updated_at`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_ingredients_name` (`name`),
-  CONSTRAINT `chk_ingredients_stock` CHECK (`quantity` >= 0 AND `min_quantity` >= 0)
+  CONSTRAINT `chk_ingredients_min` CHECK (`min_quantity` >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- ingredient_stocks : ยอดคงเหลือของวัตถุดิบแต่ละสาขา (Phase 9.3) — ไม่มีแถว = 0
+--   ห้ามติดลบ — ออเดอร์ที่วัตถุดิบของสาขาไม่พอจะถูกปฏิเสธ; เปลี่ยนยอดผ่าน inventory.service เท่านั้น
+-- ---------------------------------------------------------------------
+CREATE TABLE `ingredient_stocks` (
+  `branch_id`     INT UNSIGNED NOT NULL,
+  `ingredient_id` INT UNSIGNED NOT NULL,
+  `quantity`      DECIMAL(12,3) NOT NULL DEFAULT 0.000,
+  `updated_at`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`branch_id`, `ingredient_id`),
+  KEY `idx_stock_ingredient` (`ingredient_id`),
+  CONSTRAINT `fk_stock_branch` FOREIGN KEY (`branch_id`) REFERENCES `branches` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_stock_ingredient` FOREIGN KEY (`ingredient_id`) REFERENCES `ingredients` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `chk_ingredient_stocks_qty` CHECK (`quantity` >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
@@ -356,12 +389,13 @@ CREATE TABLE `option_ingredients` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
--- inventory_transactions : ประวัติรับเข้า / เบิกออก / ปรับยอด
+-- inventory_transactions : ประวัติรับเข้า / เบิกออก / ปรับยอด (แยกสาขา — Phase 9.3)
 --   quantity      : จำนวนที่เปลี่ยน (ค่าบวกเสมอ, ทิศทางดูจาก type)
 --   balance_after : ยอดคงเหลือหลังทำรายการ (ตรวจสอบย้อนหลังได้)
 -- ---------------------------------------------------------------------
 CREATE TABLE `inventory_transactions` (
   `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `branch_id`     INT UNSIGNED NOT NULL COMMENT 'สาขาของคลังที่เปลี่ยนยอด',
   `ingredient_id` INT UNSIGNED NOT NULL,
   `type`          ENUM('in','out','adjust') NOT NULL,
   `quantity`      DECIMAL(12,3) NOT NULL,
@@ -375,6 +409,9 @@ CREATE TABLE `inventory_transactions` (
   KEY `idx_inv_tx_ingredient` (`ingredient_id`, `created_at`),
   KEY `idx_inv_tx_created` (`created_at`),
   KEY `idx_inv_tx_order` (`order_id`),
+  KEY `idx_inv_tx_branch` (`branch_id`, `ingredient_id`, `created_at`),
+  CONSTRAINT `fk_inv_tx_branch` FOREIGN KEY (`branch_id`) REFERENCES `branches` (`id`)
+    ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT `fk_inv_tx_ingredient` FOREIGN KEY (`ingredient_id`) REFERENCES `ingredients` (`id`)
     ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT `fk_inv_tx_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`)

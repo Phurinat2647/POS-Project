@@ -71,8 +71,10 @@ describe('สูตรอาหาร', () => {
 
   test('ติดตั้งใหม่: ทุกเมนูตั้งต้นมีสูตร และวัตถุดิบในสูตรมียอดตัวอย่าง', async () => {
     const [rows] = await ctx.pool.query(
-      `SELECT m.name, m.status, COUNT(mi.ingredient_id) AS n, MIN(i.quantity) AS min_stock
-         FROM menus m LEFT JOIN menu_ingredients mi ON mi.menu_id = m.id LEFT JOIN ingredients i ON i.id = mi.ingredient_id
+      `SELECT m.name, IF(EXISTS (SELECT 1 FROM menu_branch_sold_out so WHERE so.menu_id = m.id AND so.branch_id = 1), 'sold_out', 'available') AS status,
+              COUNT(mi.ingredient_id) AS n, MIN(COALESCE(s.quantity, 0)) AS min_stock
+         FROM menus m LEFT JOIN menu_ingredients mi ON mi.menu_id = m.id
+         LEFT JOIN ingredient_stocks s ON s.ingredient_id = mi.ingredient_id AND s.branch_id = 1
         WHERE m.name <> 'เมนูทดสอบสต็อก' GROUP BY m.id`
     );
     assert.equal(rows.length, 44); // 23 เดิม + อาหารคลีน 6 + น้ำปั่นคลีน 6 + เครื่องดื่ม 4 + ผัดไทย หอยทอด 5
@@ -334,17 +336,18 @@ describe('ตัดสต็อกอัตโนมัติ', () => {
   });
 
   test('ไม่มีวัตถุดิบติดลบ', async () => {
-    const [[{ n }]] = await ctx.pool.query('SELECT COUNT(*) AS n FROM ingredients WHERE quantity < 0');
+    const [[{ n }]] = await ctx.pool.query('SELECT COUNT(*) AS n FROM ingredient_stocks WHERE quantity < 0');
     assert.equal(Number(n), 0);
-    await assert.rejects(ctx.pool.query('UPDATE ingredients SET quantity = -1 WHERE id = ?', [rice.id])); // CHECK
+    await assert.rejects(ctx.pool.query('UPDATE ingredient_stocks SET quantity = -1 WHERE ingredient_id = ?', [rice.id])); // CHECK
   });
 
   test('ยอดคงเหลือ = balance_after ล่าสุด และสอดคล้องกับผลรวมรายการทั้งหมด', async () => {
     const [rows] = await ctx.pool.query(
-      `SELECT i.id, i.quantity,
-              (SELECT t.balance_after FROM inventory_transactions t WHERE t.ingredient_id = i.id ORDER BY t.id DESC LIMIT 1) AS last_balance
-         FROM ingredients i`
+      `SELECT s.branch_id, s.ingredient_id AS id, s.quantity,
+              (SELECT t.balance_after FROM inventory_transactions t
+                WHERE t.ingredient_id = s.ingredient_id AND t.branch_id = s.branch_id ORDER BY t.id DESC LIMIT 1) AS last_balance
+         FROM ingredient_stocks s`
     );
-    for (const r of rows) if (r.last_balance !== null) assert.equal(r.quantity, r.last_balance, `ingredient ${r.id}`);
+    for (const r of rows) if (r.last_balance !== null) assert.equal(r.quantity, r.last_balance, `ingredient ${r.id} branch ${r.branch_id}`);
   });
 });

@@ -68,6 +68,7 @@ const MIGRATIONS = [
     name: 'ยอดวัตถุดิบห้ามติดลบ: ปรับยอดติดลบเป็น 0 แล้วเพิ่ม CHECK',
     async run() {
       if (await checkExists('ingredients', 'chk_ingredients_stock')) return;
+      if (!(await columnExists('ingredients', 'quantity'))) return; // Phase 9.3 ย้ายยอดไป ingredient_stocks แล้ว
       await withTransaction(async (conn) => {
         const [neg] = await conn.query('SELECT id, name, quantity FROM ingredients WHERE quantity < 0 FOR UPDATE');
         for (const r of neg) {
@@ -91,12 +92,12 @@ const MIGRATIONS = [
   {
     name: 'เมนูหมดอัตโนมัติเมื่อวัตถุดิบไม่พอ (menus.auto_sold_out)',
     async run() {
+      if (!(await columnExists('menus', 'status'))) return; // Phase 9.3 ย้ายสถานะหมดไป menu_branch_sold_out แล้ว
       if (!(await columnExists('menus', 'auto_sold_out'))) {
         await pool.query('ALTER TABLE `menus` ADD COLUMN `auto_sold_out` TINYINT(1) NOT NULL DEFAULT 0 AFTER `status`');
         console.log('  + เพิ่ม menus.auto_sold_out');
       }
-      const { soldOut, restored } = await sync();
-      console.log(`  ตั้งเป็นหมด ${soldOut.length} เมนู, เปิดขายคืน ${restored.length} เมนู`);
+      // ปรับสถานะตามวัตถุดิบทำในขั้น Phase 9.3 (sync แยกสาขา)
     },
   },
   {
@@ -356,6 +357,106 @@ const MIGRATIONS = [
              REFERENCES \`branches\` (\`id\`) ON UPDATE CASCADE ON DELETE CASCADE`
         );
       }
+    },
+  },
+  {
+    name: 'Phase 9.3 สต็อกแยกสาขา: ingredient_stocks + inventory_transactions.branch_id + เมนูหมดต่อสาขา (ของเดิมเป็นของสาขาแรก)',
+    async run() {
+      const [[{ firstId }]] = await pool.query('SELECT MIN(id) AS firstId FROM branches');
+      if (!firstId) throw new Error('ยังไม่มีสาขา — รันขั้น Phase 9.1 ก่อน');
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`ingredient_stocks\` (
+          \`branch_id\`     INT UNSIGNED NOT NULL,
+          \`ingredient_id\` INT UNSIGNED NOT NULL,
+          \`quantity\`      DECIMAL(12,3) NOT NULL DEFAULT 0.000,
+          \`updated_at\`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`branch_id\`, \`ingredient_id\`),
+          KEY \`idx_stock_ingredient\` (\`ingredient_id\`),
+          CONSTRAINT \`fk_stock_branch\` FOREIGN KEY (\`branch_id\`) REFERENCES \`branches\` (\`id\`)
+            ON UPDATE CASCADE ON DELETE CASCADE,
+          CONSTRAINT \`fk_stock_ingredient\` FOREIGN KEY (\`ingredient_id\`) REFERENCES \`ingredients\` (\`id\`)
+            ON UPDATE CASCADE ON DELETE CASCADE,
+          CONSTRAINT \`chk_ingredient_stocks_qty\` CHECK (\`quantity\` >= 0)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`menu_branch_sold_out\` (
+          \`branch_id\`  INT UNSIGNED NOT NULL,
+          \`menu_id\`    INT UNSIGNED NOT NULL,
+          \`is_auto\`    TINYINT(1) NOT NULL DEFAULT 0,
+          \`created_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`branch_id\`, \`menu_id\`),
+          KEY \`idx_mbso_menu\` (\`menu_id\`),
+          CONSTRAINT \`fk_mbso_branch\` FOREIGN KEY (\`branch_id\`) REFERENCES \`branches\` (\`id\`)
+            ON UPDATE CASCADE ON DELETE CASCADE,
+          CONSTRAINT \`fk_mbso_menu\` FOREIGN KEY (\`menu_id\`) REFERENCES \`menus\` (\`id\`)
+            ON UPDATE CASCADE ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      // 1) ยอดคงเหลือเดิม -> คลังของสาขาแรก แล้วลบ ingredients.quantity
+      if (await columnExists('ingredients', 'quantity')) {
+        const [r] = await pool.query(
+          `INSERT IGNORE INTO ingredient_stocks (branch_id, ingredient_id, quantity)
+           SELECT ?, id, quantity FROM ingredients WHERE quantity > 0`,
+          [firstId]
+        );
+        console.log(`  + ย้ายยอดคงเหลือ ${r.affectedRows} วัตถุดิบไปคลังของสาขาแรก`);
+        await replaceCheck('ingredients', 'chk_ingredients_stock', 'chk_ingredients_min', '\`min_quantity\` >= 0');
+        await pool.query('ALTER TABLE \`ingredients\` DROP COLUMN \`quantity\`');
+        console.log('  - ลบ ingredients.quantity');
+      }
+
+      // 2) ประวัติสต็อกเดิมเป็นของสาขาแรก
+      if (!(await columnExists('inventory_transactions', 'branch_id'))) {
+        await pool.query(
+          `ALTER TABLE \`inventory_transactions\` ADD COLUMN \`branch_id\` INT UNSIGNED NULL
+             COMMENT 'สาขาของคลังที่เปลี่ยนยอด' AFTER \`id\``
+        );
+        console.log('  + เพิ่ม inventory_transactions.branch_id');
+      }
+      const [tx] = await pool.query('UPDATE inventory_transactions SET branch_id = ? WHERE branch_id IS NULL', [firstId]);
+      if (tx.affectedRows) console.log(`  + ผูกประวัติสต็อกเดิม ${tx.affectedRows} รายการกับสาขาแรก`);
+      const [[col]] = await pool.query(
+        "SELECT IS_NULLABLE AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'inventory_transactions' AND COLUMN_NAME = 'branch_id'",
+        [env.db.database]
+      );
+      if (col.n === 'YES') {
+        await pool.query(
+          "ALTER TABLE \`inventory_transactions\` MODIFY \`branch_id\` INT UNSIGNED NOT NULL COMMENT 'สาขาของคลังที่เปลี่ยนยอด'"
+        );
+      }
+      if (!(await indexExists('inventory_transactions', 'idx_inv_tx_branch'))) {
+        await pool.query(
+          'ALTER TABLE \`inventory_transactions\` ADD KEY \`idx_inv_tx_branch\` (\`branch_id\`, \`ingredient_id\`, \`created_at\`)'
+        );
+      }
+      if (!(await foreignKeyExists('inventory_transactions', 'fk_inv_tx_branch'))) {
+        await pool.query(
+          `ALTER TABLE \`inventory_transactions\` ADD CONSTRAINT \`fk_inv_tx_branch\` FOREIGN KEY (\`branch_id\`)
+             REFERENCES \`branches\` (\`id\`) ON UPDATE CASCADE ON DELETE RESTRICT`
+        );
+        console.log('  + เพิ่ม FK inventory_transactions.branch_id');
+      }
+
+      // 3) สถานะหมดเดิม (menus.status) -> menu_branch_sold_out ของสาขาแรก แล้วลบคอลัมน์เดิม
+      if (await columnExists('menus', 'status')) {
+        const autoCol = (await columnExists('menus', 'auto_sold_out')) ? 'auto_sold_out' : '0';
+        const [r] = await pool.query(
+          `INSERT IGNORE INTO menu_branch_sold_out (branch_id, menu_id, is_auto)
+           SELECT ?, id, ${autoCol} FROM menus WHERE status = 'sold_out'`,
+          [firstId]
+        );
+        console.log(`  + ย้ายเมนูที่หมด ${r.affectedRows} รายการไปสาขาแรก`);
+        if (await indexExists('menus', 'idx_menus_status')) await pool.query('ALTER TABLE \`menus\` DROP INDEX \`idx_menus_status\`');
+        if (autoCol !== '0') await pool.query('ALTER TABLE \`menus\` DROP COLUMN \`auto_sold_out\`');
+        await pool.query('ALTER TABLE \`menus\` DROP COLUMN \`status\`');
+        console.log('  - ลบ menus.status, menus.auto_sold_out');
+      }
+
+      // 4) สถานะเมนูตามยอดวัตถุดิบของแต่ละสาขา (สาขาอื่นยังไม่มีวัตถุดิบ -> เมนูที่มีสูตรเป็น "หมด" จนกว่าจะรับเข้า)
+      const { changes } = await sync();
+      const n = (soldOut) => changes.filter((c) => c.soldOut === soldOut).length;
+      console.log(`  สถานะเมนูตามวัตถุดิบ: ตั้งเป็นหมด ${n(true)}, เปิดขายคืน ${n(false)} (นับรายสาขา)`);
     },
   },
 ];

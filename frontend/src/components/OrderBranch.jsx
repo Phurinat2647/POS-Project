@@ -1,11 +1,10 @@
 import { Building2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { getSelectedBranchId } from '../services/api';
 
-/** admin โหมด "ทุกสาขา" เห็นออเดอร์ปนกันหลายสาขา (เลขออเดอร์ซ้ำได้ระหว่างสาขา) จึงต้องแสดงชื่อสาขากำกับ */
+/** admin โหมด "ทุกสาขา" (currentBranchId = null จาก /auth/me) เห็นออเดอร์ปนกันหลายสาขา (เลขออเดอร์ซ้ำได้) จึงต้องแสดงชื่อสาขากำกับ */
 export function useShowOrderBranch() {
   const { user } = useAuth();
-  return user?.role === 'admin' && !getSelectedBranchId();
+  return user?.role === 'admin' && user.currentBranchId == null;
 }
 
 /** ป้ายชื่อสาขาของออเดอร์ — แสดงเฉพาะ admin โหมดทุกสาขา (Phase 9.2) */

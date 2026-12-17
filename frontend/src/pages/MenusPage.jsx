@@ -19,6 +19,8 @@ const MAX_IMAGE_MB = 5;
 export default function MenusPage() {
   const { user } = useAuth();
   const isAdmin = user.role === 'admin';
+  // สถานะพร้อมขาย/หมดแยกสาขา (Phase 9.3) — admin โหมดทุกสาขาดูได้อย่างเดียว ต้องเลือกสาขาก่อนตั้งสถานะ
+  const allBranches = user.currentBranchId == null;
 
   const [categories, setCategories] = useState([]);
   const [menus, setMenus] = useState([]);
@@ -57,7 +59,11 @@ export default function MenusPage() {
 
   // เมนูหมด/เปิดขายอัตโนมัติตามวัตถุดิบ หรือจากเครื่องอื่น
   useSocketEvent('menu:updated', ({ menu }) => {
-    setMenus((list) => list.map((m) => (m.id === menu.id ? { ...m, status: menu.status, autoSoldOut: menu.autoSoldOut } : m)));
+    setMenus((list) =>
+      list.map((m) =>
+        m.id === menu.id ? { ...m, status: menu.status, autoSoldOut: menu.autoSoldOut, soldOutBranches: menu.soldOutBranches } : m
+      )
+    );
   });
 
   const toggleStatus = async (menu) => {
@@ -145,6 +151,11 @@ export default function MenusPage() {
         </div>
       ) : (
         <>
+          {allBranches && (
+            <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              {t('สถานะพร้อมขาย/หมดแยกตามสาขา — เลือกสาขาที่ Topbar เพื่อตั้งสถานะเมนู')}
+            </div>
+          )}
           <p className="mb-2 text-xs text-slate-500">{t('ทั้งหมด')} {menus.length} {t('เมนู')}</p>
           <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 ${loading ? 'opacity-60' : ''}`}>
             {menus.map((m) => (
@@ -153,7 +164,7 @@ export default function MenusPage() {
                 menu={m}
                 isAdmin={isAdmin}
                 busy={busyId === m.id}
-                onToggle={() => toggleStatus(m)}
+                onToggle={allBranches ? null : () => toggleStatus(m)}
                 onEdit={() => setEditing(m)}
                 onDelete={() => handleDelete(m)}
                 onRecipe={canSeeRecipe ? () => setRecipeMenu(m) : null}
@@ -167,6 +178,7 @@ export default function MenusPage() {
       {editing && (
         <MenuForm
           initial={editing}
+          withStatus={!allBranches}
           categories={categories}
           onClose={() => setEditing(null)}
           onSaved={() => {
@@ -278,6 +290,8 @@ function MenuCosting({ menuId, costing, onChange }) {
 
 function MenuCard({ menu, isAdmin, busy, onToggle, onEdit, onDelete, onRecipe, onCostingChange }) {
   const soldOut = menu.status === 'sold_out';
+  // โหมดทุกสาขา: สาขาที่เมนูนี้หมด (soldOutBranches) — หมดบางสาขาแสดงเป็นป้ายเตือน
+  const partlySoldOut = !soldOut && menu.soldOutBranches?.length > 0;
   return (
     <div className="card flex flex-col overflow-hidden">
       <div className="relative">
@@ -286,6 +300,9 @@ function MenuCard({ menu, isAdmin, busy, onToggle, onEdit, onDelete, onRecipe, o
           {MENU_STATUS[menu.status].label}
           {soldOut && menu.autoSoldOut && t(' · วัตถุดิบไม่พอ')}
         </span>
+        {partlySoldOut && (
+          <span className="badge absolute right-2 top-2 bg-amber-100 text-amber-800">{t('หมดบางสาขา')}</span>
+        )}
       </div>
       <div className="flex flex-1 flex-col p-3">
         <div className="text-xs text-slate-500">{menu.categoryName}</div>
@@ -301,14 +318,25 @@ function MenuCard({ menu, isAdmin, busy, onToggle, onEdit, onDelete, onRecipe, o
             <BookOpen size={13} /> {t('สูตรวัตถุดิบ')}
           </button>
         )}
+        {menu.soldOutBranches?.length > 0 && (
+          <div className="mt-1.5 text-xs text-red-700">
+            {t('หมดที่: {0}', [
+              menu.soldOutBranches.map((b) => (b.auto ? `${b.branchName} (${t('วัตถุดิบไม่พอ')})` : b.branchName)).join(', '),
+            ])}
+          </div>
+        )}
         <div className="mt-auto flex items-center gap-1 pt-3">
-          <button
-            onClick={onToggle}
-            disabled={busy}
-            className={`btn flex-1 whitespace-nowrap px-2 py-1.5 text-xs ${soldOut ? 'bg-primary-50 text-primary-800 hover:bg-primary-100' : 'bg-red-50 text-red-700 hover:bg-red-100'}`}
-          >
-            {soldOut ? t('เปิดขาย') : t('ตั้งเป็นหมด')}
-          </button>
+          {onToggle ? (
+            <button
+              onClick={onToggle}
+              disabled={busy}
+              className={`btn flex-1 whitespace-nowrap px-2 py-1.5 text-xs ${soldOut ? 'bg-primary-50 text-primary-800 hover:bg-primary-100' : 'bg-red-50 text-red-700 hover:bg-red-100'}`}
+            >
+              {soldOut ? t('เปิดขาย') : t('ตั้งเป็นหมด')}
+            </button>
+          ) : (
+            <div className="flex-1" />
+          )}
           {isAdmin && (
             <>
               <button className="btn-icon" onClick={onEdit} aria-label={t('แก้ไข {0}', [localName(menu)])}>
@@ -325,7 +353,7 @@ function MenuCard({ menu, isAdmin, busy, onToggle, onEdit, onDelete, onRecipe, o
   );
 }
 
-function MenuForm({ initial, categories, onClose, onSaved }) {
+function MenuForm({ initial, categories, withStatus, onClose, onSaved }) {
   const isEdit = !!initial.id;
   const [form, setForm] = useState({
     categoryId: initial.categoryId ?? categories[0]?.id ?? '',
@@ -374,7 +402,14 @@ function MenuForm({ initial, categories, onClose, onSaved }) {
     setSaving(true);
     setError(null);
     try {
-      const payload = { ...form, name: form.name.trim(), nameEn: form.nameEn.trim(), imageFile, removeImage: isEdit && removeImage && !imageFile };
+      const payload = {
+        ...form,
+        status: withStatus ? form.status : undefined, // โหมดทุกสาขา: ไม่เปลี่ยนสถานะของสาขาใด
+        name: form.name.trim(),
+        nameEn: form.nameEn.trim(),
+        imageFile,
+        removeImage: isEdit && removeImage && !imageFile,
+      };
       const res = isEdit ? await updateMenu(initial.id, payload) : await createMenu(payload);
       toastSuccess(res.message);
       onSaved();
@@ -474,8 +509,9 @@ function MenuForm({ initial, categories, onClose, onSaved }) {
             <label className="label" htmlFor="menu-desc">{t('คำอธิบาย')}</label>
             <textarea id="menu-desc" rows={2} className="input" value={form.description} onChange={set('description')} maxLength={500} />
           </div>
+          {withStatus && (
           <div>
-            <span className="label">{t('สถานะ')}</span>
+            <span className="label">{t('สถานะ (สาขานี้)')}</span>
             <div className="flex gap-4 text-sm">
               {Object.entries(MENU_STATUS).map(([value, { label }]) => (
                 <label key={value} className="flex items-center gap-2">
@@ -485,6 +521,7 @@ function MenuForm({ initial, categories, onClose, onSaved }) {
               ))}
             </div>
           </div>
+          )}
         </div>
       </form>
     </Modal>

@@ -26,6 +26,8 @@ export const STOCK_TYPE = {
 export default function InventoryPage() {
   const { user } = useAuth();
   const isAdmin = user.role === 'admin';
+  // ยอดวัตถุดิบแยกสาขา (Phase 9.3) — admin โหมดทุกสาขาเห็นยอดรวม + รายสาขา แต่ทำรายการสต็อกไม่ได้
+  const allBranches = user.currentBranchId == null;
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -117,6 +119,12 @@ export default function InventoryPage() {
         )}
       </div>
 
+      {allBranches && (
+        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {t('แสดงยอดรวมทุกสาขา — เลือกสาขาที่ Topbar เพื่อรับเข้า / เบิกออก / ปรับยอด')}
+        </div>
+      )}
+
       {!loading && !error && lowCount > 0 && !filters.lowOnly && (
         <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <AlertTriangle size={18} /> {t('มีวัตถุดิบใกล้หมด')} {lowCount} {t('รายการ (คงเหลือ ≤ ขั้นต่ำ)')}
@@ -156,12 +164,25 @@ export default function InventoryPage() {
                     {ing.costPerUnit != null && t(' · ต้นทุน {0}/{1}', [formatCurrency(ing.costPerUnit), ing.unit])}
                     {ing.lastMovementAt && t(' · เคลื่อนไหวล่าสุด {0}', [formatDateTime(ing.lastMovementAt)])}
                   </div>
+                  {ing.stocks && (
+                    <div className="mt-1 flex flex-wrap gap-1.5 text-xs">
+                      {ing.stocks.map((st) => (
+                        <span
+                          key={st.branchId}
+                          className={`rounded-md px-1.5 py-0.5 tabular-nums ${st.isLow ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'}`}
+                        >
+                          {st.branchName} {formatNumber(st.quantity)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div className={`text-lg font-semibold tabular-nums md:w-40 md:text-right ${ing.isLow ? 'text-danger' : ''}`}>
                   {formatNumber(ing.quantity)} <span className="text-sm font-normal text-slate-500">{ing.unit}</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5 md:justify-end">
                   {ing.isActive &&
+                    !allBranches &&
                     Object.entries(STOCK_TYPE).map(([type, tx]) => (
                       <button key={type} className="btn-outline px-2.5 py-1.5" onClick={() => setStock({ ingredient: ing, type })}>
                         <tx.icon size={15} /> {tx.label}
@@ -201,6 +222,7 @@ export default function InventoryPage() {
       )}
       {editing && (
         <IngredientFormModal
+          withQuantity={!allBranches}
           ingredient={editing === 'new' ? null : editing}
           onClose={() => setEditing(null)}
           onSaved={() => {
@@ -209,7 +231,7 @@ export default function InventoryPage() {
           }}
         />
       )}
-      {history && <HistoryModal ingredient={history.ingredient} onClose={() => setHistory(null)} />}
+      {history && <HistoryModal ingredient={history.ingredient} showBranch={allBranches} onClose={() => setHistory(null)} />}
     </div>
   );
 }
@@ -315,7 +337,7 @@ function StockModal({ ingredient, type, onClose, onDone }) {
   );
 }
 
-function IngredientFormModal({ ingredient, onClose, onSaved }) {
+function IngredientFormModal({ ingredient, withQuantity, onClose, onSaved }) {
   const isNew = !ingredient;
   const [form, setForm] = useState({
     name: ingredient?.name ?? '',
@@ -367,9 +389,9 @@ function IngredientFormModal({ ingredient, onClose, onSaved }) {
           <label className="label" htmlFor="ing-unit">{t('หน่วยนับ')} <span className="text-danger">*</span></label>
           <input id="ing-unit" className="input" maxLength={20} required placeholder={t('เช่น กิโลกรัม, ฟอง, ลิตร')} value={form.unit} onChange={set('unit')} />
         </div>
-        {isNew && (
+        {isNew && withQuantity && (
           <div>
-            <label className="label" htmlFor="ing-qty">{t('ยอดคงเหลือเริ่มต้น')}</label>
+            <label className="label" htmlFor="ing-qty">{t('ยอดคงเหลือเริ่มต้น (สาขานี้)')}</label>
             <input id="ing-qty" type="number" min="0" step="0.001" className="input" value={form.quantity} onChange={set('quantity')} placeholder="0" />
           </div>
         )}
@@ -394,7 +416,7 @@ function IngredientFormModal({ ingredient, onClose, onSaved }) {
   );
 }
 
-function HistoryModal({ ingredient, onClose }) {
+function HistoryModal({ ingredient, showBranch, onClose }) {
   const [page, setPage] = useState(1);
   const [type, setType] = useState('');
   const [data, setData] = useState(null);
@@ -448,6 +470,7 @@ function HistoryModal({ ingredient, onClose }) {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`badge ${s.className}`}>{s.label}</span>
                       {!ingredient && <span className="font-medium">{tx.ingredientName}</span>}
+                      {showBranch && <span className="badge bg-sky-100 text-sky-800">{tx.branchName}</span>}
                       {tx.orderNo && (
                         <span className="badge bg-slate-100 text-slate-600" title={t('บันทึกอัตโนมัติจากออเดอร์')}>
                           {t('อัตโนมัติ')}

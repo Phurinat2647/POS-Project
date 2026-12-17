@@ -31,6 +31,12 @@ before(async () => {
   const br = await req('POST', '/branches', 'admin', { body: { name: 'สาขาบางแสน' } });
   assert.equal(br.status, 201, JSON.stringify(br.body));
   b2 = br.body.data;
+  // Phase 9.3: สาขาใหม่ยังไม่มีวัตถุดิบ (เมนูหมด) — รับเข้าวัตถุดิบให้สาขา 2 เท่ากับสาขาแรกเพื่อทดสอบออเดอร์
+  await ctx.pool.query(
+    'INSERT INTO ingredient_stocks (branch_id, ingredient_id, quantity) SELECT ?, ingredient_id, quantity FROM ingredient_stocks WHERE branch_id = 1',
+    [b2.id]
+  );
+  await require('../src/services/menuAvailability.service').sync();
 
   for (const role of ['cashier', 'kitchen']) {
     const username = `b2.${role}`;

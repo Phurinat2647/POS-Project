@@ -48,13 +48,10 @@ function initSocket(httpServer) {
 const ALL_BRANCHES_ROOM = 'branch:all';
 const branchRoom = (branchId) => (branchId == null ? ALL_BRANCHES_ROOM : `branch:${branchId}`);
 
-/** สาขาของ socket — กติกาเดียวกับ resolveBranchId ใน middlewares/auth.js (พนักงานเลือกเองไม่ได้) */
+/** สาขาของ socket — กติกาเดียวกับ HTTP (branch.service.resolveWorkingBranch; พนักงานเลือกเองไม่ได้) */
 async function resolveSocketBranch(user, requested) {
-  if (user.role !== 'admin') return user.branchId;
-  const id = Number(requested);
-  if (!Number.isInteger(id) || id <= 0) return null;
-  const { findActiveId } = require('../services/branch.service');
-  return findActiveId(id);
+  const { resolveWorkingBranch } = require('../services/branch.service');
+  return resolveWorkingBranch(user, requested);
 }
 
 function getIO() {
@@ -90,4 +87,4 @@ function emitOrderEvent(event, order) {
   emitEvent(event, { order }, [branchRoom(order.branchId), ALL_BRANCHES_ROOM]);
 }
 
-module.exports = { initSocket, getIO, emitEvent, emitOrderEvent, branchRoom };
+module.exports = { initSocket, getIO, emitEvent, emitOrderEvent, branchRoom, ALL_BRANCHES_ROOM };
