@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import {
   AlertTriangle,
   ArrowRight,
+  Building2,
   BarChart3,
   CheckCircle2,
   ChefHat,
@@ -16,6 +17,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import OrderBranch from '../components/OrderBranch';
 import PageHeader from '../components/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../components/States';
 import { getDashboardSummary } from '../services/dashboard.service';
@@ -136,6 +138,8 @@ function DashboardContent({ data, isAdmin, allBranches }) {
         />
       </div>
 
+      {data.byBranch?.length > 1 && <BranchSalesCard branches={data.byBranch} />}
+
       <div className="grid gap-4 lg:grid-cols-3">
         <SalesTrendCard trend={data.salesTrend} />
         <TopMenusCard items={data.topMenus} />
@@ -145,6 +149,34 @@ function DashboardContent({ data, isAdmin, allBranches }) {
         <RecentOrdersCard orders={data.recentOrders} unpaid={today.unpaid} />
         <LowStockCard items={data.lowStock} total={data.lowStockCount} isAdmin={isAdmin} showBranch={allBranches} />
       </div>
+    </div>
+  );
+}
+
+/** admin โหมดทุกสาขา (Phase 9.5): ยอดขายวันนี้แยกรายสาขา */
+function BranchSalesCard({ branches }) {
+  const max = Math.max(1, ...branches.map((b) => b.sales));
+  return (
+    <div className="card p-4">
+      <h2 className="flex items-center gap-2 font-semibold">
+        <Building2 size={16} className="text-primary-800" /> {t('ยอดขายวันนี้แยกตามสาขา')}
+      </h2>
+      <ul className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+        {branches.map((b) => (
+          <li key={b.branchId}>
+            <div className="flex items-baseline justify-between gap-2 text-sm">
+              <span className="truncate">{b.branchName}</span>
+              <span className="shrink-0 tabular-nums">
+                <span className="font-semibold">{formatCurrency(b.sales)}</span>
+                <span className="ml-1.5 text-xs text-slate-500">{t('{0} บิล', [formatNumber(b.bills)])}</span>
+              </span>
+            </div>
+            <div className="mt-1 h-1.5 rounded-full bg-slate-100">
+              <div className="h-1.5 rounded-full" style={{ width: `${(b.sales / max) * 100}%`, background: BAR_COLOR }} />
+            </div>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -312,7 +344,9 @@ function RecentOrdersCard({ orders, unpaid }) {
             <tbody>
               {orders.map((o) => (
                 <tr key={o.id} className="border-b border-slate-100 last:border-0">
-                  <td className="py-2 font-medium">{o.orderNo}</td>
+                  <td className="py-2 font-medium">
+                    {o.orderNo} <OrderBranch order={o} className="ml-1" />
+                  </td>
                   <td className="py-2 text-slate-600">
                     {ORDER_TYPE[o.orderType]}
                     {o.tableNo ? t(' · โต๊ะ {0}', [o.tableNo]) : ''}

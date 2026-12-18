@@ -28,7 +28,7 @@ export default function SettingsPage() {
     setError(null);
     setForm(null);
     try {
-      setForm(await getSettings());
+      setForm(await getSettings({ scope: 'shop' }));
     } catch (err) {
       setError(err.userMessage);
     }
@@ -69,6 +69,9 @@ export default function SettingsPage() {
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader title={t('ตั้งค่าร้าน')} description={t('ข้อมูลที่แสดงบนใบเสร็จ, VAT และเลข PromptPay สำหรับรับชำระเงิน')} />
+      <div className="mb-4 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+        {t('ค่าในหน้านี้ใช้กับทุกสาขา — ที่อยู่ เบอร์โทร PromptPay และ VAT ตั้งแยกสาขาได้ที่หน้า "สาขา" (สาขาที่ไม่ได้ตั้งจะใช้ค่าที่นี่)')}
+      </div>
       <form onSubmit={submit} className="card space-y-4 p-5">
         {FIELDS.map((f) => (
           <div key={f.key}>

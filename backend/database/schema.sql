@@ -48,17 +48,23 @@ CREATE TABLE `roles` (
 
 -- ---------------------------------------------------------------------
 -- branches : สาขาของร้าน (Phase 9) — เมนู/ราคาใช้ร่วมกันทุกสาขา
+--   address/phone: แสดงบนใบเสร็จของสาขา (ว่าง = ใช้ที่อยู่/เบอร์ของร้านใน settings)
+--   promptpay_id / vat_enabled / vat_rate: ค่าเฉพาะสาขา (Phase 9.4) — NULL = ใช้ค่าของร้านใน settings
 -- ---------------------------------------------------------------------
 CREATE TABLE `branches` (
   `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `name`       VARCHAR(100) NOT NULL,
   `address`    VARCHAR(255) NULL,
   `phone`      VARCHAR(20)  NULL,
+  `promptpay_id` VARCHAR(20) NULL COMMENT 'PromptPay ของสาขา (NULL = ใช้ของร้าน)',
+  `vat_enabled` TINYINT(1)  NULL COMMENT 'VAT ของสาขา 1/0 (NULL = ใช้ค่าของร้าน)',
+  `vat_rate`   DECIMAL(5,2) NULL COMMENT 'อัตรา VAT ของสาขา (NULL = ใช้ค่าของร้าน)',
   `is_active`  TINYINT(1)   NOT NULL DEFAULT 1,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_branches_name` (`name`)
+  UNIQUE KEY `uq_branches_name` (`name`),
+  CONSTRAINT `chk_branches_vat_rate` CHECK (`vat_rate` IS NULL OR (`vat_rate` > 0 AND `vat_rate` <= 30))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------

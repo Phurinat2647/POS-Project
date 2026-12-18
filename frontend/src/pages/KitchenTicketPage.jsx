@@ -85,7 +85,10 @@ export default function KitchenTicketPage() {
           <p className={`pt-2.5 text-right ${narrow ? 'text-[19px]' : 'text-[17px]'} leading-tight font-bold`}>{place}</p>
         </header>
         <div className={`mt-0.5 flex gap-x-2 ${narrow ? 'text-[12px]' : 'text-[10px]'} ${narrow ? 'flex-col' : 'justify-between'}`}>
-          <span>{order.orderNo}</span>
+          <span>
+            {order.orderNo}
+            {order.branchName && ` · ${order.branchName}`}
+          </span>
           <span>{formatDateTime(order.createdAt)}</span>
         </div>
         {order.cashierName && <p className={narrow ? 'text-[12px]' : 'text-[10px]'}>{t('พนักงาน:')} {order.cashierName}</p>}

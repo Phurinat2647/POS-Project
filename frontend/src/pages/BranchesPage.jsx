@@ -7,7 +7,10 @@ import { createBranch, deleteBranch, getBranches, updateBranch } from '../servic
 import { confirmDelete, showError, toastSuccess } from '../utils/alert';
 import { t } from '../i18n';
 
-const EMPTY = { name: '', address: '', phone: '', isActive: true };
+const EMPTY = { name: '', address: '', phone: '', promptpayId: null, vatEnabled: null, vatRate: null, isActive: true };
+
+/** VAT ของสาขา: shop = ใช้ค่าของร้าน (null), on/off = ทับค่าของร้าน (Phase 9.4) */
+const vatMode = (b) => (b.vatEnabled == null ? 'shop' : b.vatEnabled ? 'on' : 'off');
 
 /** จัดการสาขา (admin) — Phase 9: เมนู/ราคาใช้ร่วมกันทุกสาขา, พนักงานประจำ 1 สาขา */
 export default function BranchesPage() {
@@ -92,6 +95,16 @@ export default function BranchesPage() {
                     <td className="px-4 py-3">
                       <div className="font-medium">{b.name}</div>
                       {b.address && <div className="text-xs text-slate-500">{b.address}</div>}
+                      {(b.promptpayId || b.vatEnabled != null) && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {b.promptpayId && <span className="badge bg-sky-100 text-sky-800">PromptPay {b.promptpayId}</span>}
+                          {b.vatEnabled != null && (
+                            <span className="badge bg-amber-100 text-amber-800">
+                              {b.vatEnabled ? t('VAT {0}%', [b.vatRate ?? t('ตามร้าน')]) : t('ไม่คิด VAT')}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">{b.phone || '-'}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{b.userCount}</td>
@@ -143,6 +156,9 @@ function BranchForm({ initial, onClose, onSaved }) {
     name: initial.name,
     address: initial.address || '',
     phone: initial.phone || '',
+    promptpayId: initial.promptpayId || '',
+    vatMode: vatMode(initial),
+    vatRate: initial.vatRate ?? '',
     isActive: initial.isActive ?? true,
   });
   const [saving, setSaving] = useState(false);
@@ -155,7 +171,13 @@ function BranchForm({ initial, onClose, onSaved }) {
     setSaving(true);
     setError(null);
     try {
-      const res = isEdit ? await updateBranch(initial.id, form) : await createBranch(form);
+      const { vatMode: mode, ...rest } = form;
+      const payload = {
+        ...rest,
+        vatEnabled: mode === 'shop' ? null : mode === 'on',
+        vatRate: mode === 'on' && form.vatRate !== '' ? form.vatRate : null, // ว่าง = อัตราของร้าน
+      };
+      const res = isEdit ? await updateBranch(initial.id, payload) : await createBranch(payload);
       toastSuccess(res.message);
       onSaved();
     } catch (err) {
@@ -195,6 +217,45 @@ function BranchForm({ initial, onClose, onSaved }) {
         <div>
           <label className="label" htmlFor="branch-phone">{t('เบอร์โทร')}</label>
           <input id="branch-phone" type="tel" className="input" value={form.phone} onChange={set('phone')} maxLength={20} />
+          <p className="mt-1 text-xs text-slate-500">{t('ที่อยู่/เบอร์โทรแสดงบนใบเสร็จของสาขา — ว่างไว้ = ใช้ของร้าน (หน้าตั้งค่าร้าน)')}</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="branch-promptpay">{t('PromptPay ของสาขา')}</label>
+          <input
+            id="branch-promptpay"
+            className="input"
+            inputMode="numeric"
+            value={form.promptpayId}
+            onChange={set('promptpayId')}
+            maxLength={30}
+            placeholder={t('ว่าง = ใช้ PromptPay ของร้าน')}
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="label" htmlFor="branch-vat">{t('VAT ของสาขา')}</label>
+            <select id="branch-vat" className="input" value={form.vatMode} onChange={set('vatMode')}>
+              <option value="shop">{t('ตามค่าของร้าน')}</option>
+              <option value="on">{t('คิด VAT')}</option>
+              <option value="off">{t('ไม่คิด VAT')}</option>
+            </select>
+          </div>
+          {form.vatMode === 'on' && (
+            <div>
+              <label className="label" htmlFor="branch-vat-rate">{t('อัตรา VAT (%)')}</label>
+              <input
+                id="branch-vat-rate"
+                type="number"
+                min="0.01"
+                max="30"
+                step="0.01"
+                className="input"
+                value={form.vatRate}
+                onChange={set('vatRate')}
+                placeholder={t('ตามร้าน')}
+              />
+            </div>
+          )}
         </div>
         {isEdit && (
           <label className="flex items-center gap-2 text-sm">

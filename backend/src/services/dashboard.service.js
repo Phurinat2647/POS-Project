@@ -18,9 +18,14 @@ function lastDays(today, n) {
 /**
  * สรุปข้อมูลหน้า Dashboard — ยอดขายนับจากออเดอร์ที่ชำระแล้ว (payment_status = 'paid') ตาม paid_at
  * ข้อมูลเมนูขายดีอ่านจาก snapshot ใน order_items (ไม่ join ไปที่ menus)
+ * Phase 9.5: ทุกตัวเลขเป็นของสาขาที่ทำงาน (branchId) — null = ทุกสาขา (admin) + byBranch ยอดวันนี้รายสาขา
  */
 async function getSummary(branchId = null) {
   const [[{ today }]] = await pool.query("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today");
+  const one = branchId != null;
+  const bf = one ? ' AND branch_id = ?' : '';
+  const obf = one ? ' AND o.branch_id = ?' : '';
+  const bp = one ? [branchId] : [];
 
   const [[sales]] = await pool.query(
     `SELECT
@@ -29,7 +34,8 @@ async function getSummary(branchId = null) {
         COALESCE(SUM(CASE WHEN paid_at >= CURDATE() - INTERVAL 1 DAY AND paid_at < CURDATE() THEN total END), 0) AS yesterday_sales
        FROM orders
       WHERE payment_status = 'paid' AND status <> 'cancelled'
-        AND paid_at >= CURDATE() - INTERVAL 1 DAY`
+        AND paid_at >= CURDATE() - INTERVAL 1 DAY${bf}`,
+    bp
   );
 
   const [[orders]] = await pool.query(
@@ -40,16 +46,17 @@ async function getSummary(branchId = null) {
         COUNT(CASE WHEN status = 'cancelled' THEN 1 END) AS cancelled,
         COUNT(CASE WHEN payment_status = 'unpaid' AND status <> 'cancelled' THEN 1 END) AS unpaid
        FROM orders
-      WHERE created_at >= CURDATE()`
+      WHERE created_at >= CURDATE()${bf}`,
+    bp
   );
 
   const [trendRows] = await pool.query(
     `SELECT DATE_FORMAT(paid_at, '%Y-%m-%d') AS day, SUM(total) AS sales, COUNT(*) AS orders
        FROM orders
       WHERE payment_status = 'paid' AND status <> 'cancelled'
-        AND paid_at >= CURDATE() - INTERVAL ? DAY
+        AND paid_at >= CURDATE() - INTERVAL ? DAY${bf}
       GROUP BY day`,
-    [TREND_DAYS - 1]
+    [TREND_DAYS - 1, ...bp]
   );
   const byDay = new Map(trendRows.map((r) => [r.day, r]));
   const salesTrend = lastDays(today, TREND_DAYS).map((day) => ({
@@ -62,15 +69,14 @@ async function getSummary(branchId = null) {
     `SELECT oi.menu_name AS name, MAX(oi.menu_name_en) AS name_en, SUM(oi.quantity) AS quantity, SUM(oi.line_total) AS sales
        FROM order_items oi JOIN orders o ON o.id = oi.order_id
       WHERE o.payment_status = 'paid' AND o.status <> 'cancelled'
-        AND o.paid_at >= CURDATE() - INTERVAL ? DAY
+        AND o.paid_at >= CURDATE() - INTERVAL ? DAY${obf}
       GROUP BY oi.menu_name
       ORDER BY quantity DESC, sales DESC
       LIMIT 5`,
-    [TREND_DAYS - 1]
+    [TREND_DAYS - 1, ...bp]
   );
 
   // สถานะเมนู/วัตถุดิบใกล้หมด (Phase 9.3): ของสาขาที่ทำงานอยู่ — admin ทุกสาขา = นับแยกทุกสาขาที่เปิดใช้งาน
-  // (ยอดขาย/ออเดอร์ยังรวมทุกสาขา — แยกใน Phase 9.5)
   const menus = await require('./menu.service').list({ branchId });
   const activeCategories = await pool.query('SELECT id FROM categories WHERE is_active = 1');
   const activeCatIds = new Set(activeCategories[0].map((c) => c.id));
@@ -100,9 +106,27 @@ async function getSummary(branchId = null) {
   const [[{ n: lowStockCount }]] = await pool.query(`SELECT COUNT(*) AS n ${lowStockFrom}`, lowParams);
 
   const [recentOrders] = await pool.query(
-    `SELECT id, order_no, order_type, table_no, status, payment_status, total, created_at
-       FROM orders ORDER BY created_at DESC, id DESC LIMIT 5`
+    `SELECT o.id, o.order_no, o.branch_id, b.name AS branch_name, o.order_type, o.table_no, o.status, o.payment_status, o.total, o.created_at
+       FROM orders o JOIN branches b ON b.id = o.branch_id
+      WHERE 1 = 1${obf}
+      ORDER BY o.created_at DESC, o.id DESC LIMIT 5`,
+    bp
   );
+
+  // ทุกสาขา: ยอดขายวันนี้แยกรายสาขา (สาขาที่เปิด + สาขาที่ปิดแล้วแต่มียอดวันนี้)
+  let byBranch = null;
+  if (!one) {
+    const [rows] = await pool.query(
+      `SELECT b.id, b.name, b.is_active, COUNT(o.id) AS bills, COALESCE(SUM(o.total), 0) AS sales
+         FROM branches b
+         LEFT JOIN orders o ON o.branch_id = b.id AND o.payment_status = 'paid' AND o.status <> 'cancelled'
+              AND o.paid_at >= CURDATE()
+        GROUP BY b.id, b.name, b.is_active
+       HAVING b.is_active = 1 OR COUNT(o.id) > 0
+        ORDER BY b.id`
+    );
+    byBranch = rows.map((r) => ({ branchId: r.id, branchName: r.name, bills: Number(r.bills), sales: baht(r.sales) }));
+  }
 
   const todaySales = baht(sales.today_sales);
   const todayPaid = Number(sales.today_paid_orders);
@@ -121,6 +145,7 @@ async function getSummary(branchId = null) {
       unpaid: Number(orders.unpaid),
     },
     salesTrend,
+    byBranch,
     topMenus: topMenus.map((r) => ({ name: r.name, nameEn: r.name_en ?? null, quantity: Number(r.quantity), sales: baht(r.sales) })),
     menus: {
       total: Number(menuStats.total),
@@ -141,6 +166,8 @@ async function getSummary(branchId = null) {
     recentOrders: recentOrders.map((r) => ({
       id: r.id,
       orderNo: r.order_no,
+      branchId: r.branch_id,
+      branchName: r.branch_name,
       orderType: r.order_type,
       tableNo: r.table_no,
       status: r.status,

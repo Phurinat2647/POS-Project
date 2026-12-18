@@ -34,7 +34,7 @@ async function pay(orderId, data, userId, branchId = null) {
   const scope = orderService.branchClause(branchId, 'orders'); // ออเดอร์สาขาอื่น = ไม่พบ (Phase 9.2)
   return withTransaction(async (conn) => {
     const [[order]] = await conn.query(
-      `SELECT id, status, payment_status, subtotal FROM orders WHERE id = ? AND ${scope.sql} FOR UPDATE`,
+      `SELECT id, branch_id, status, payment_status, subtotal FROM orders WHERE id = ? AND ${scope.sql} FOR UPDATE`,
       [orderId, ...scope.params]
     );
     if (!order) throw ApiError.notFound('ไม่พบออเดอร์');
@@ -43,8 +43,8 @@ async function pay(orderId, data, userId, branchId = null) {
 
     const subtotal = toSatang(order.subtotal);
     const discount = discountSatang(subtotal, data.discount);
-    // VAT บวกเพิ่มจากยอดหลังหักส่วนลด ตามค่าที่ตั้งไว้ ณ ตอนชำระ (เก็บอัตรา/ยอดไว้ในออเดอร์เป็น snapshot)
-    const shop = await settingsService.getAll(conn);
+    // VAT บวกเพิ่มจากยอดหลังหักส่วนลด ตามค่าของสาขาของออเดอร์ ณ ตอนชำระ (เก็บอัตรา/ยอดไว้ในออเดอร์เป็น snapshot)
+    const shop = await settingsService.getForBranch(order.branch_id, conn);
     const vatRate = shop.vatEnabled ? shop.vatRate : 0;
     const vat = vatSatang(subtotal - discount, vatRate);
     const total = subtotal - discount + vat;
@@ -79,7 +79,7 @@ async function pay(orderId, data, userId, branchId = null) {
 async function getReceipt(orderId, branchId = null) {
   const order = await orderService.getById(orderId, undefined, branchId);
   if (order.paymentStatus !== 'paid') throw ApiError.badRequest('ออเดอร์นี้ยังไม่ได้ชำระเงิน');
-  const shop = await settingsService.getAll();
+  const shop = await settingsService.getForBranch(order.branchId); // หัวใบเสร็จของสาขาที่ขาย (Phase 9.4)
   return { shop, order };
 }
 
