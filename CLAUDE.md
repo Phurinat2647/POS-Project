@@ -24,7 +24,7 @@ Food POS Management System — ระบบ POS ร้านอาหารต�
 | 6 | จัดการผู้ใช้, สูตรอาหาร + ตัดสต็อกอัตโนมัติ, รายงาน PDF | ✅ เสร็จ |
 | 7 | Security, Backup อัตโนมัติ, Deploy | 🚧 Deploy เดโม (Render + Aiven) เสร็จ — เหลือ Security, Backup |
 | 8 | UAT, คู่มือผู้ใช้/ติดตั้ง/API, สไลด์พรีเซนต์ | ⏳ |
-| 9 | หลายสาขา (3 สาขา): 9.1 สาขา+ผูกพนักงาน → 9.2 ออเดอร์/Real-time แยกสาขา → 9.3 สต็อกแยกสาขา → 9.4 ตั้งค่า/เอกสารต่อสาขา → 9.5 รายงานตามสาขา → 9.6 ทดสอบ+deploy | 🚧 9.1–9.5 เสร็จ — ถัดไป 9.6 |
+| 9 | หลายสาขา (3 สาขา): 9.1 สาขา+ผูกพนักงาน → 9.2 ออเดอร์/Real-time แยกสาขา → 9.3 สต็อกแยกสาขา → 9.4 ตั้งค่า/เอกสารต่อสาขา → 9.5 รายงานตามสาขา → 9.6 ทดสอบ+deploy | ✅ เสร็จ (9.1–9.6) |
 | 10 | Delivery (ไม่เชื่อมแอปภายนอก) — รอคุยรายละเอียดกับผู้ใช้หลัง Phase 9 | ⏳ |
 
 ลำดับที่ตกลงกัน: Phase 9 → 10 แล้วค่อยกลับไปทำ Security/Backup (7) และ UAT (8)
@@ -62,6 +62,7 @@ node scripts/responsive-check.mjs [--shots <dir>]   # Chrome headless ตรว�
 backup ฐานข้อมูลเก็บที่ `backups/` (อยู่ใน .gitignore)
 Deploy เดโม: `render.yaml` + `docs/deploy-render.md` — production backend เสิร์ฟ `frontend/dist` เอง (SPA fallback ใน `app.js`), `DB_SSL`/`DB_SSL_CA`, `TRUST_PROXY`, `ENV_FILE=.env.aiven` ให้สคริปต์ db:* ชี้ DB อื่น
 เทสต์ API อยู่ที่ `backend/tests/*.test.js` (`helpers.js`: `startServer()` → `{ request, tokens, pool }`, DB `food_pos_test`) — เพิ่มฟีเจอร์ใหม่ให้เพิ่มเทสต์ด้วย; ยังไม่มี linter
+endpoint ใหม่ที่ผูกสาขา ให้เพิ่มกรณีใน `tests/branchIsolation.test.js` (3 สาขา: พนักงานเข้าถึงข้อมูลสาขาอื่นไม่ได้ แม้ส่ง `X-Branch-Id` ปลอม)
 
 บัญชีทดสอบ: `admin/admin1234`, `cashier/cashier1234`, `kitchen/kitchen1234`
 
