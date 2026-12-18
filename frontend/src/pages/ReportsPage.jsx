@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { BarChart3, Download, FileText, Table2 } from 'lucide-react';
+import { BarChart3, Building2, Download, FileText, Table2 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../components/States';
 import { getSalesReport } from '../services/report.service';
@@ -77,11 +77,13 @@ export default function ReportsPage() {
     setRange((r) => ({ ...r, [k]: e.target.value }));
   };
 
-  const fileSuffix = range.from === range.to ? range.from : `${range.from}_${range.to}`;
+  const fileSuffix = (range.from === range.to ? range.from : `${range.from}_${range.to}`) + (data?.branch ? `_branch${data.branch.id}` : '');
+  const allBranches = data && !data.branch;
 
   const exportBills = () =>
     downloadCsv(`sales-bills_${fileSuffix}.csv`, [
       { header: t('เลขออเดอร์'), value: (o) => o.orderNo },
+      ...(allBranches ? [{ header: t('สาขา'), value: (o) => o.branchName }] : []),
       { header: t('วันเวลาชำระ'), value: (o) => formatDateTime(o.paidAt) },
       { header: t('ประเภท'), value: (o) => ORDER_TYPE[o.orderType] },
       { header: t('โต๊ะ'), value: (o) => o.tableNo || '' },
@@ -95,7 +97,7 @@ export default function ReportsPage() {
 
   /** เปิดหน้ารายงานสำหรับพิมพ์ในแท็บใหม่ (บันทึกเป็น PDF ผ่านหน้าต่างพิมพ์ของ browser) */
   const openPdf = () => {
-    const q = new URLSearchParams({ from: data.range.from, to: data.range.to, print: '1' });
+    const q = new URLSearchParams({ from: data.range.from, to: data.range.to, branch: data.branch?.id ?? 'all', print: '1' });
     window.open(`/reports/print?${q}`, '_blank', 'noopener');
   };
 
@@ -163,8 +165,14 @@ export default function ReportsPage() {
 function Report({ data }) {
   const s = data.summary;
   const singleDay = data.range.from === data.range.to;
+  const showBranches = !data.branch && data.byBranch.length > 1;
   return (
     <div className="space-y-4">
+      <p className="flex items-center gap-1.5 text-sm text-slate-600">
+        <Building2 size={16} className="text-primary-800" />
+        {data.branch ? t('สาขา: {0}', [data.branch.name]) : t('ทุกสาขา (รวม)')}
+        <span className="text-xs text-slate-400">— {t('เปลี่ยนสาขาที่แถบด้านบน')}</span>
+      </p>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={t('ยอดขายสุทธิ')} value={formatCurrency(s.netSales)} sub={s.vat > 0 ? t('รวม VAT {0}', [formatCurrency(s.vat)]) : undefined} strong />
         <Stat label={t('จำนวนบิล')} value={formatNumber(s.bills)} sub={t('{0} จาน/แก้ว', [formatNumber(s.itemsSold)])} />
@@ -176,6 +184,10 @@ function Report({ data }) {
           <span>{t('ยกเลิก#status')} <b>{formatNumber(s.cancelledOrders)}</b> {t('ออเดอร์ (')}{formatCurrency(s.cancelledAmount)})</span>
           <span>{t('ค้างชำระ')} <b>{formatNumber(s.unpaidOrders)}</b> {t('ออเดอร์ (')}{formatCurrency(s.unpaidAmount)}{t(') — ไม่นับในยอดขาย')}</span>
         </div>
+      )}
+
+      {showBranches && s.bills > 0 && (
+        <BranchTable rows={data.byBranch} total={s.netSales} />
       )}
 
       {s.bills === 0 ? (
@@ -309,6 +321,51 @@ function ChartTooltip({ active, payload }) {
 }
 
 /** สัดส่วนยอดขาย — แถบแนวนอนสีเดียว + ตัวเลขกำกับ (ไม่ใช้สีแยกหมวด) */
+/** ทุกสาขา (Phase 9.5): ยอดขายแยกรายสาขา */
+function BranchTable({ rows, total }) {
+  return (
+    <div className="card overflow-x-auto p-4">
+      <h2 className="mb-2 font-semibold">{t('แยกตามสาขา')}</h2>
+      <table className="w-full min-w-[520px] text-sm">
+        <thead className="text-left text-xs text-slate-500">
+          <tr className="border-b border-slate-200">
+            <th className="py-2 font-medium">{t('สาขา')}</th>
+            <th className="py-2 text-right font-medium">{t('จำนวนบิล')}</th>
+            <th className="py-2 text-right font-medium">{t('เฉลี่ยต่อบิล')}</th>
+            <th className="py-2 text-right font-medium">{t('ส่วนลด')}</th>
+            <th className="py-2 text-right font-medium">VAT</th>
+            <th className="py-2 text-right font-medium">{t('ยอดขายสุทธิ')}</th>
+            <th className="w-32 py-2 pl-3 font-medium">{t('สัดส่วน')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((b) => {
+            const pct = total > 0 ? (b.netSales / total) * 100 : 0;
+            return (
+              <tr key={b.branchId} className="border-b border-slate-100 last:border-0">
+                <td className="py-2">{b.branchName}</td>
+                <td className="py-2 text-right tabular-nums">{formatNumber(b.bills)}</td>
+                <td className="py-2 text-right tabular-nums">{formatCurrency(b.averagePerBill)}</td>
+                <td className="py-2 text-right tabular-nums">{formatCurrency(b.discount)}</td>
+                <td className="py-2 text-right tabular-nums">{formatCurrency(b.vat)}</td>
+                <td className="py-2 text-right font-semibold tabular-nums">{formatCurrency(b.netSales)}</td>
+                <td className="py-2 pl-3">
+                  <div className="flex items-center gap-2">
+                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                      <div className="h-full rounded-full" style={{ width: `${pct}%`, background: BAR_COLOR }} />
+                    </div>
+                    <span className="w-9 text-right text-xs tabular-nums text-slate-500">{pct.toFixed(0)}%</span>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function ShareCard({ title, note, rows, total }) {
   return (
     <div className="card p-4">

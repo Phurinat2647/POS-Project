@@ -24,7 +24,7 @@ Food POS Management System — ระบบ POS ร้านอาหารต�
 | 6 | จัดการผู้ใช้, สูตรอาหาร + ตัดสต็อกอัตโนมัติ, รายงาน PDF | ✅ เสร็จ |
 | 7 | Security, Backup อัตโนมัติ, Deploy | 🚧 Deploy เดโม (Render + Aiven) เสร็จ — เหลือ Security, Backup |
 | 8 | UAT, คู่มือผู้ใช้/ติดตั้ง/API, สไลด์พรีเซนต์ | ⏳ |
-| 9 | หลายสาขา (3 สาขา): 9.1 สาขา+ผูกพนักงาน → 9.2 ออเดอร์/Real-time แยกสาขา → 9.3 สต็อกแยกสาขา → 9.4 ตั้งค่า/เอกสารต่อสาขา → 9.5 รายงานตามสาขา → 9.6 ทดสอบ+deploy | 🚧 9.1–9.4 เสร็จ — ถัดไป 9.5 |
+| 9 | หลายสาขา (3 สาขา): 9.1 สาขา+ผูกพนักงาน → 9.2 ออเดอร์/Real-time แยกสาขา → 9.3 สต็อกแยกสาขา → 9.4 ตั้งค่า/เอกสารต่อสาขา → 9.5 รายงานตามสาขา → 9.6 ทดสอบ+deploy | 🚧 9.1–9.5 เสร็จ — ถัดไป 9.6 |
 | 10 | Delivery (ไม่เชื่อมแอปภายนอก) — รอคุยรายละเอียดกับผู้ใช้หลัง Phase 9 | ⏳ |
 
 ลำดับที่ตกลงกัน: Phase 9 → 10 แล้วค่อยกลับไปทำ Security/Backup (7) และ UAT (8)
@@ -145,7 +145,6 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
 - **ออเดอร์แยกสาขา (Phase 9.2)** — `orders.branch_id` NOT NULL, เลขออเดอร์นับต่อสาขา (`order_sequences` PK `(branch_id, seq_date)`, `UNIQUE(branch_id, order_no)` — เลขเดียวกันได้ระหว่างสาขา);
   สร้างออเดอร์ใช้ `req.branchId` (admin ทุกสาขา → 400 `requireBranch`, POS แสดงแถบเตือน); ทุก query ใน `order.service`/`payment.service` รับ `branchId` แล้วกรองด้วย `branchClause`
   — ออเดอร์สาขาอื่น = 404 (ดู/รายการ/คิวครัว/lookup/สถานะ/ชำระ/ใบเสร็จ), admin ทุกสาขาเห็นทั้งหมด + ป้ายชื่อสาขา `components/OrderBranch.jsx`; ลบสาขาที่มีออเดอร์ไม่ได้ (409)
-  ยังไม่แยกสาขา: ยอดขาย/ออเดอร์ใน Dashboard และรายงาน (9.5 — Dashboard แยกแค่วัตถุดิบใกล้หมด/เมนูหมดตาม `req.branchId`)
 - **ตั้งค่าต่อสาขา (Phase 9.4)** — `branches.address/phone` (ว่าง = ของร้าน), `promptpay_id`, `vat_enabled`, `vat_rate` (NULL = ใช้ค่าของร้านใน `settings`) แก้ที่หน้า `/branches`;
   `settings.service.getForBranch(branchId)` = ค่าร้านทับด้วยค่าสาขา + `branchId/branchName` — ใช้ตอนชำระ (VAT ตามสาขาของออเดอร์ ไม่ใช่สาขาที่ทำงาน) และใบเสร็จ (หัวใบเสร็จแสดงชื่อ/ที่อยู่สาขา);
   `GET /settings` = ค่าของสาขาที่ทำงาน, `?branchId=` (admin — `PaymentModal` ส่งสาขาของออเดอร์), `?scope=shop` (admin — หน้า `/settings` และรายงาน PDF);
@@ -153,6 +152,8 @@ backend/scripts/db-migrate.js           — migration แบบ idempotent ส�
 - **ผู้ใช้** (`user.service.js`, admin เท่านั้น) — ห้ามแก้ role/ปิด/ลบ/รีเซ็ตรหัส ของตัวเอง, ต้องเหลือ admin ที่ active ≥ 1 (ล็อก FOR UPDATE),
   username เก็บตัวพิมพ์เล็ก a-z0-9._- ; `authenticate` โหลดผู้ใช้จาก DB ทุก request จึงปิดใช้งาน/เปลี่ยน role มีผลทันที
 - **รายงาน/Dashboard** นับเฉพาะ `payment_status='paid'` ตาม `paid_at`
+  **ตามสาขา (Phase 9.5)**: ทุกตัวเลขเป็นของ `req.branchId` (พนักงาน = สาขาตัวเอง); admin ทุกสาขา = ยอดรวม + `byBranch` (สาขาที่เปิด + สาขาที่ปิดแต่มียอด) และ `branchName` ในรายการออเดอร์/บิล;
+  `GET /reports/sales?branchId=<id>|all` ทับสาขาที่ทำงาน (หน้า PDF รับ `branch` ใน URL จากหน้ารายงาน) และคืน `branch` = `{id,name}` หรือ null; ยกเลิก/ค้างชำระนับตามสาขาของออเดอร์
 - **ลบเมนู/ผู้ใช้ที่เคยถูกใช้งาน** ให้ soft delete ด้วย `is_active = 0`
 - **SQL ใช้ placeholder `?` เสมอ** ห้ามต่อ string จาก input ของผู้ใช้
 - **Role** มี 3 ค่า (`roles.name`): `admin`, `cashier`, `kitchen` — ตรวจสิทธิ์ทั้งที่ API (middleware) และ route ฝั่ง frontend

@@ -10,7 +10,10 @@ const MAX_DAYS = 366;
 
 router.use(authenticate, authorize('admin'));
 
-/** GET /api/reports/sales?from=YYYY-MM-DD&to=YYYY-MM-DD (ค่าเริ่มต้น: วันนี้) */
+/**
+ * GET /api/reports/sales?from=YYYY-MM-DD&to=YYYY-MM-DD (ค่าเริ่มต้น: วันนี้)
+ * &branchId=<id>|all — สาขาที่ดู (ไม่ส่ง = สาขาที่ทำงานอยู่ตาม X-Branch-Id, all = ทุกสาขา)
+ */
 router.get(
   '/sales',
   asyncHandler(async (req, res) => {
@@ -21,7 +24,14 @@ router.get(
     if (reportService.eachDay(from, to).length > MAX_DAYS) {
       throw ApiError.badRequest(`เลือกช่วงวันที่ได้ไม่เกิน ${MAX_DAYS} วัน`);
     }
-    res.json({ success: true, data: await reportService.getSalesReport({ from, to }) });
+    let branchId = req.branchId;
+    if (req.query.branchId === 'all') branchId = null;
+    else if (req.query.branchId != null && req.query.branchId !== '') {
+      branchId = v.id(req.query.branchId, 'สาขา');
+      const [[b]] = await pool.query('SELECT id FROM branches WHERE id = ?', [branchId]);
+      if (!b) throw ApiError.notFound('ไม่พบสาขา');
+    }
+    res.json({ success: true, data: await reportService.getSalesReport({ from, to, branchId }) });
   })
 );
 

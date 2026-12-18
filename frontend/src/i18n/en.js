@@ -787,6 +787,13 @@ const en = {
   'ตอนนี้เลือก "ทุกสาขา" อยู่ — กรุณาเลือกสาขาที่ Topbar ก่อนขาย เพื่อให้ออเดอร์เข้าครัวของสาขานั้น': '"All branches" is selected — choose a branch in the top bar before selling so orders go to that branch\'s kitchen',
   'กรุณาเลือกสาขาที่ Topbar ก่อนขาย (ตอนนี้เลือก "ทุกสาขา" อยู่)': 'Please choose a branch in the top bar before selling ("All branches" is selected)',
   'สาขานี้มีประวัติออเดอร์แล้ว ลบไม่ได้ — ให้ปิดใช้งานแทน': 'This branch has order history and cannot be deleted — deactivate it instead',
+  // Phase 9.5 รายงานตามสาขา
+  'ยอดขายวันนี้แยกตามสาขา': "Today's sales by branch",
+  'สาขา: {0}': "Branch: {0}",
+  'ทุกสาขา (รวม)': "All branches (combined)",
+  'เปลี่ยนสาขาที่แถบด้านบน': "change the branch in the top bar",
+  'แยกตามสาขา': "By branch",
+  'สัดส่วน': "Share",
   // Phase 9.4 ตั้งค่าต่อสาขา
   'ที่อยู่/เบอร์โทรแสดงบนใบเสร็จของสาขา — ว่างไว้ = ใช้ของร้าน (หน้าตั้งค่าร้าน)': 'Address/phone shown on this branch\'s receipts — leave blank to use the shop\'s (Shop settings)',
   'PromptPay ของสาขา': 'Branch PromptPay',

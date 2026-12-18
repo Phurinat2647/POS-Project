@@ -15,13 +15,14 @@ const thaiDate = (ymd) =>
 
 /**
  * รายงานยอดขายสำหรับพิมพ์ / บันทึกเป็น PDF (กระดาษ A4) — เปิดในแท็บใหม่จากหน้ารายงาน
- *   /reports/print?from=YYYY-MM-DD&to=YYYY-MM-DD&print=1
+ *   /reports/print?from=YYYY-MM-DD&to=YYYY-MM-DD&branch=<id|all>&print=1 (ไม่มี branch = สาขาที่ทำงานอยู่)
  * ใช้ข้อมูลชุดเดียวกับหน้ารายงาน (นับเฉพาะออเดอร์ที่ชำระแล้ว ตามวันที่ชำระ)
  */
 export default function ReportPrintPage() {
   const [params] = useSearchParams();
   const from = params.get('from');
   const to = params.get('to') || from;
+  const branch = params.get('branch') || undefined;
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const printed = useRef(false);
@@ -31,10 +32,10 @@ export default function ReportPrintPage() {
       setError(t('ไม่ได้ระบุช่วงวันที่'));
       return;
     }
-    Promise.all([getSalesReport({ from, to }), getSettings({ scope: 'shop' })])
+    Promise.all([getSalesReport({ from, to, branchId: branch }), getSettings({ scope: 'shop' })])
       .then(([report, shop]) => setData({ report, shop }))
       .catch((err) => setError(err.userMessage));
-  }, [from, to]);
+  }, [from, to, branch]);
 
   useEffect(() => {
     if (data && params.get('print') === '1' && !printed.current) {
@@ -53,6 +54,8 @@ export default function ReportPrintPage() {
   const { report, shop } = data;
   const s = report.summary;
   const singleDay = report.range.from === report.range.to;
+  const allBranches = !report.branch;
+  const showBranches = allBranches && report.byBranch.length > 1;
   const rangeText = singleDay ? thaiDate(report.range.from) : `${thaiDate(report.range.from)} – ${thaiDate(report.range.to)}`;
 
   return (
@@ -80,6 +83,7 @@ export default function ReportPrintPage() {
           </div>
           <div className="text-right">
             <h2 className="text-base font-bold">{t('รายงานยอดขาย')}</h2>
+            <p className="font-semibold">{report.branch ? t('สาขา: {0}', [report.branch.name]) : t('ทุกสาขา (รวม)')}</p>
             <p>{rangeText}</p>
             <p className="text-[10px] text-slate-500">{t('พิมพ์เมื่อ')} {formatDateTime(new Date())}</p>
           </div>
@@ -103,6 +107,22 @@ export default function ReportPrintPage() {
             </tbody>
           </table>
         </Section>
+
+        {showBranches && (
+          <Section title={t('แยกตามสาขา')}>
+            <Table
+              head={[t('สาขา'), t('บิล'), t('เฉลี่ยต่อบิล'), t('ส่วนลด'), 'VAT', t('ยอดขายสุทธิ')]}
+              rows={report.byBranch.map((b) => [
+                b.branchName,
+                formatNumber(b.bills),
+                formatCurrency(b.averagePerBill),
+                formatCurrency(b.discount),
+                formatCurrency(b.vat),
+                formatCurrency(b.netSales),
+              ])}
+            />
+          </Section>
+        )}
 
         <div className="grid grid-cols-2 gap-6">
           <Section title={t('แยกตามวิธีชำระเงิน')}>
@@ -139,9 +159,10 @@ export default function ReportPrintPage() {
 
         <Section title={t('รายการบิล ({0} บิล)', [formatNumber(report.orders.length)])}>
           <Table
-            head={[t('เลขออเดอร์'), t('วันเวลาชำระ'), t('ประเภท'), t('รายการ'), t('ยอดรวม'), t('ส่วนลด'), 'VAT', t('สุทธิ'), t('ชำระด้วย')]}
+            head={[t('เลขออเดอร์'), ...(showBranches ? [t('สาขา')] : []), t('วันเวลาชำระ'), t('ประเภท'), t('รายการ'), t('ยอดรวม'), t('ส่วนลด'), 'VAT', t('สุทธิ'), t('ชำระด้วย')]}
             rows={report.orders.map((o) => [
               o.orderNo,
+              ...(showBranches ? [o.branchName] : []),
               formatDateTime(o.paidAt),
               o.orderType === 'dine_in' && o.tableNo ? t('โต๊ะ {0}', [o.tableNo]) : ORDER_TYPE[o.orderType],
               formatNumber(o.itemCount),
@@ -192,7 +213,7 @@ function KV({ label, value, bold, muted }) {
 
 /** ตาราง: คอลัมน์แรกชิดซ้าย ที่เหลือชิดขวา (ตัวเลข) ยกเว้นคอลัมน์ข้อความ */
 function Table({ head, rows, empty = t('ไม่มีข้อมูล') }) {
-  const textCols = new Set(head.map((h, i) => ([t('เมนู'), t('หมวดหมู่'), t('ประเภท'), t('ชำระด้วย'), t('วันเวลาชำระ')].includes(h) || i === 0 ? i : -1)));
+  const textCols = new Set(head.map((h, i) => ([t('เมนู'), t('หมวดหมู่'), t('ประเภท'), t('ชำระด้วย'), t('วันเวลาชำระ'), t('สาขา')].includes(h) || i === 0 ? i : -1)));
   return (
     <table className="w-full border-collapse">
       <thead className="table-header-group">
